@@ -1,4 +1,4 @@
-((cssText, artDataUrl, rawConfig) => {
+((cssText, rawArtDataUrls, rawConfig) => {
   const STATE_KEY = "__CODEX_DREAM_SKIN_STATE__";
   const STYLE_ID = "codex-dream-skin-style";
   const CHROME_ID = "codex-dream-skin-chrome";
@@ -18,6 +18,9 @@
     "dream-task-ambient",
     "dream-task-banner",
     "dream-task-off",
+    "dream-scene-home-light",
+    "dream-scene-home-dark",
+    "dream-scene-task",
   ];
   const ROOT_PROPERTIES = [
     "--dream-art",
@@ -89,15 +92,29 @@
   if (previous?.observer) previous.observer.disconnect();
   if (previous?.timer) clearInterval(previous.timer);
   if (previous?.scheduler?.timeout) clearTimeout(previous.scheduler.timeout);
-  if (previous?.artUrl) URL.revokeObjectURL(previous.artUrl);
-  const artUrl = (() => {
+  if (previous?.artUrls) {
+    for (const url of new Set(Object.values(previous.artUrls))) URL.revokeObjectURL(url);
+  } else if (previous?.artUrl) URL.revokeObjectURL(previous.artUrl);
+  const decodeArt = (artDataUrl) => {
+    if (typeof artDataUrl !== "string" || !/^data:image\/[\w.+-]+(?:;[^,]*)?;base64,/i.test(artDataUrl)) return null;
     const comma = artDataUrl.indexOf(",");
-    const binary = atob(artDataUrl.slice(comma + 1));
+    let binary;
+    try { binary = atob(artDataUrl.slice(comma + 1)); } catch { return null; }
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     const mime = /^data:([^;,]+)/.exec(artDataUrl)?.[1] || "image/png";
     return URL.createObjectURL(new Blob([bytes], { type: mime }));
-  })();
+  };
+  const normalizedArtDataUrls = typeof rawArtDataUrls === "string"
+    ? { background: rawArtDataUrls }
+    : rawArtDataUrls && typeof rawArtDataUrls === "object" ? rawArtDataUrls : {};
+  const artUrls = {};
+  for (const key of ["background", "homeLight", "homeDark", "taskAmbient"]) {
+    const value = normalizedArtDataUrls[key];
+    const url = decodeArt(value);
+    if (url) artUrls[key] = url;
+  }
+  const artUrl = artUrls.background || Object.values(artUrls)[0] || null;
   const config = normalizeConfig(rawConfig);
   let profile = {
     ...defaultProfile,
@@ -227,6 +244,7 @@
       }
     };
     image.onerror = () => resolve(defaultProfile);
+    if (!artUrl) { resolve(defaultProfile); return; }
     image.src = artUrl;
   });
 
@@ -287,7 +305,11 @@
     document.getElementById(CHROME_ID)?.remove();
   };
 
-  const applyProfile = (root) => {
+  const selectScene = (home, appearance) => home
+    ? appearance === "light" ? "homeLight" : "homeDark"
+    : "taskAmbient";
+
+  const applyProfile = (root, home) => {
     const focusX = config.focusX ?? profile.focusX;
     const focusY = config.focusY ?? profile.focusY;
     const appearance = config.appearance === "auto" ? detectShellAppearance() : config.appearance;
@@ -299,6 +321,10 @@
       : config.taskMode;
     const accent = config.accent || `rgb(${profile.accent.join(" ")})`;
     const accentInk = luminance(...profile.accent) > .42 ? "rgb(26 24 28)" : "rgb(250 248 251)";
+    const scene = selectScene(home, appearance);
+    const sceneClass = scene === "homeLight" ? "dream-scene-home-light"
+      : scene === "homeDark" ? "dream-scene-home-dark" : "dream-scene-task";
+    const selectedArtUrl = artUrls[scene] || artUrls.background || artUrl;
     root.classList.toggle("dream-theme-light", appearance === "light");
     root.classList.toggle("dream-theme-dark", appearance === "dark");
     root.classList.toggle("dream-art-wide", profile.aspect >= 1.75);
@@ -312,7 +338,15 @@
     for (const value of ["ambient", "banner", "off"]) {
       root.classList.toggle(`dream-task-${value}`, taskMode === value);
     }
-    root.style.setProperty("--dream-art", `url("${artUrl}")`);
+    for (const value of ["dream-scene-home-light", "dream-scene-home-dark", "dream-scene-task"]) {
+      root.classList.toggle(value, value === sceneClass);
+    }
+    const state = window[STATE_KEY];
+    if (selectedArtUrl && state?.currentArtUrl !== selectedArtUrl) {
+      root.style.setProperty("--dream-art", `url("${selectedArtUrl}")`);
+      state.currentArtUrl = selectedArtUrl;
+    }
+    if (state) state.currentScene = scene;
     root.style.setProperty("--dream-art-position", `${Math.round(focusX * 100)}% ${Math.round(focusY * 100)}%`);
     root.style.setProperty("--dream-focus-x", String(focusX));
     root.style.setProperty("--dream-focus-y", String(focusY));
@@ -334,7 +368,9 @@
     }
 
     root.classList.add("codex-dream-skin");
-    applyProfile(root);
+
+    const home = document.querySelector('[role="main"]:has([data-testid="home-icon"])');
+    applyProfile(root, Boolean(home));
 
     let style = document.getElementById(STYLE_ID);
     if (!style) {
@@ -347,7 +383,6 @@
       style.dataset.dreamVersion = "3";
     }
 
-    const home = document.querySelector('[role="main"]:has([data-testid="home-icon"])');
     for (const candidate of document.querySelectorAll('[role="main"]')) {
       candidate.classList.toggle("dream-home", candidate === home);
       candidate.classList.toggle("dream-task", candidate !== home);
@@ -378,7 +413,9 @@
     state?.observer?.disconnect();
     if (state?.timer) clearInterval(state.timer);
     if (state?.scheduler?.timeout) clearTimeout(state.scheduler.timeout);
-    if (state?.artUrl) URL.revokeObjectURL(state.artUrl);
+    if (state?.artUrls) {
+      for (const url of new Set(Object.values(state.artUrls))) URL.revokeObjectURL(url);
+    } else if (state?.artUrl) URL.revokeObjectURL(state.artUrl);
     delete window[STATE_KEY];
     return true;
   };
@@ -403,7 +440,8 @@
   });
   const timer = setInterval(ensure, 5000);
   window[STATE_KEY] = {
-    ensure, cleanup, observer, timer, scheduler, artUrl, profile, config, installToken, version: "1.2.0",
+    ensure, cleanup, observer, timer, scheduler, artUrl, artUrls, currentArtUrl: null,
+    currentScene: null, profile, config, installToken, version: "1.2.0",
   };
   ensure();
   analyzeArt().then((result) => {

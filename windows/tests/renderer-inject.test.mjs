@@ -8,9 +8,10 @@ import { loadPayload } from "../scripts/injector.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const windowsRoot = path.resolve(here, "..");
 const template = await fs.readFile(path.join(windowsRoot, "assets", "renderer-inject.js"), "utf8");
-const buildPayload = (config = {}) => template
+const defaultArt = "data:image/png;base64,AA==";
+const buildPayload = (config = {}, assets = defaultArt) => template
   .replace("__DREAM_CSS_JSON__", JSON.stringify(".fixture { color: blue; }"))
-  .replace("__DREAM_ART_JSON__", JSON.stringify("data:image/png;base64,AA=="))
+  .replace("__DREAM_ART_JSON__", JSON.stringify(assets))
   .replace("__DREAM_THEME_JSON__", JSON.stringify(config));
 const payload = buildPayload();
 
@@ -28,6 +29,7 @@ function createFixture({
   const rootClasses = new Set(staleSkin ? ["codex-dream-skin"] : []);
   const rootStyles = new Map(staleSkin ? [["--dream-art", "url(\"blob:stale\")"]] : []);
   const revokedUrls = [];
+  const createdBlobs = [];
   const observers = [];
   let objectUrlCount = 0;
   let hasShell = shellPresent;
@@ -190,7 +192,11 @@ function createFixture({
       }
     },
     URL: {
-      createObjectURL() { objectUrlCount += 1; return `blob:fixture-${objectUrlCount}`; },
+      createObjectURL(blob) {
+        createdBlobs.push(blob);
+        objectUrlCount += 1;
+        return `blob:fixture-${objectUrlCount}`;
+      },
       revokeObjectURL(value) { revokedUrls.push(value); },
     },
     Blob,
@@ -217,9 +223,13 @@ function createFixture({
     rootClasses,
     rootStyles,
     revokedUrls,
+    createdBlobs,
+    get objectUrlCount() { return objectUrlCount; },
     routeClasses,
     utilityClasses,
     setShellPresent(value) { hasShell = value; },
+    setHomePresent(value) { homePresent = value; },
+    setShellAppearance(value) { root.className = value; },
   };
 }
 
@@ -259,6 +269,69 @@ assert.equal(reinjected.rootStyles.get("--dream-art"), 'url("blob:fixture-2")');
 assert.deepEqual(reinjected.revokedUrls, ["blob:fixture-1"]);
 assert.equal(firstState.cleanup(), false);
 assert.equal(secondState.cleanup(), true);
+
+const adaptiveAssets = {
+  background: "data:image/png;base64,AA==",
+  homeLight: "data:image/webp;base64,AQ==",
+  homeDark: "data:image/jpeg;base64,Ag==",
+  taskAmbient: "data:image/png;base64,Aw==",
+};
+const adaptive = createFixture({ shellPresent: true, homePresent: true, shellAppearance: "light" });
+const adaptivePayload = buildPayload({
+  appearance: "auto",
+  art: {
+    background: "background.png",
+    homeLight: "home-light.webp",
+    homeDark: "home-dark.jpg",
+    taskAmbient: "task.png",
+  },
+}, adaptiveAssets);
+vm.runInNewContext(adaptivePayload, adaptive.context);
+const adaptiveState = adaptive.context.window.__CODEX_DREAM_SKIN_STATE__;
+assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-2")');
+assert.equal(adaptive.rootClasses.has("dream-scene-home-light"), true);
+assert.equal(adaptive.objectUrlCount, 4);
+assert.deepEqual(adaptive.createdBlobs.map((blob) => blob.type), [
+  "image/png", "image/webp", "image/jpeg", "image/png",
+]);
+
+adaptive.setShellAppearance("dark");
+adaptiveState.ensure();
+assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-3")');
+assert.equal(adaptive.rootClasses.has("dream-scene-home-dark"), true);
+assert.equal(adaptive.rootClasses.has("dream-scene-home-light"), false);
+
+adaptive.setHomePresent(false);
+adaptiveState.ensure();
+assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-4")');
+assert.equal(adaptive.rootClasses.has("dream-scene-task"), true);
+assert.equal(adaptive.objectUrlCount, 4, "Repeated ensure passes must reuse decoded artwork URLs.");
+const adaptiveStyle = adaptive.nodes.get("codex-dream-skin-style");
+const adaptiveChrome = adaptive.nodes.get("codex-dream-skin-chrome");
+adaptiveState.ensure();
+assert.equal(adaptive.nodes.get("codex-dream-skin-style"), adaptiveStyle);
+assert.equal(adaptive.nodes.get("codex-dream-skin-chrome"), adaptiveChrome);
+
+const fallback = createFixture({ shellPresent: true, homePresent: true, shellAppearance: "dark" });
+vm.runInNewContext(buildPayload({ appearance: "auto" }, {
+  background: adaptiveAssets.background,
+  homeLight: adaptiveAssets.homeLight,
+}), fallback.context);
+assert.equal(fallback.rootStyles.get("--dream-art"), 'url("blob:fixture-1")');
+assert.equal(fallback.rootClasses.has("dream-scene-home-dark"), true);
+
+vm.runInNewContext(adaptivePayload, adaptive.context);
+const replacementState = adaptive.context.window.__CODEX_DREAM_SKIN_STATE__;
+assert.deepEqual(adaptive.revokedUrls, [
+  "blob:fixture-1", "blob:fixture-2", "blob:fixture-3", "blob:fixture-4",
+]);
+assert.equal(adaptiveState.cleanup(), false, "Stale cleanup must remain idempotent.");
+assert.equal(replacementState.cleanup(), true);
+assert.deepEqual(adaptive.revokedUrls, [
+  "blob:fixture-1", "blob:fixture-2", "blob:fixture-3", "blob:fixture-4",
+  "blob:fixture-5", "blob:fixture-6", "blob:fixture-7", "blob:fixture-8",
+]);
+assert.equal(replacementState.cleanup(), false);
 
 const auxiliary = createFixture({ shellPresent: false, staleSkin: true });
 const auxiliaryResult = vm.runInNewContext(payload, auxiliary.context);
