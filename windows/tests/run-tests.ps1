@@ -348,7 +348,8 @@ try {
   $initialSavedThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
   $iceSeaPreset = @($initialSavedThemes | Where-Object { $_.Id -ceq 'ice-sea-starlight' })
   if ($initialSavedThemes.Count -ne 2 -or $iceSeaPreset.Count -ne 1 -or
-    $iceSeaPreset[0].Name -cne '冰海星辉') {
+    $iceSeaPreset[0].Name -cne '冰海星辉' -or
+    (Split-Path -Leaf $iceSeaPreset[0].Path) -cne 'ice-sea-starlight') {
     throw 'Ice Sea Starlight was not seeded exactly once alongside the existing preset.'
   }
   $iceSeaPackage = Read-DreamSkinTheme -ThemeDirectory $iceSeaPreset[0].Path
