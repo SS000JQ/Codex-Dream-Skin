@@ -419,6 +419,25 @@ try {
   if ($restoredAdaptive.ImagePaths.background -cne $restoredAdaptive.ImagePaths.taskAmbient) {
     throw 'Duplicate background/taskAmbient source artwork was not deduplicated in the active package.'
   }
+  $activeBeforePublishFailure = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
+  $publishFailureRejected = $false
+  try {
+    $null = Copy-DreamSkinThemePackage -SourceDirectory $adaptiveTheme `
+      -DestinationDirectory $themePaths.Active -BeforePublish { throw 'Forced publish failure.' }
+  } catch { $publishFailureRejected = $true }
+  $activeAfterPublishFailure = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
+  foreach ($artName in @('background', 'homeLight', 'homeDark', 'taskAmbient')) {
+    if (-not $publishFailureRejected -or
+      $activeAfterPublishFailure.ImagePaths.$artName -cne $activeBeforePublishFailure.ImagePaths.$artName) {
+      throw "Publish rollback did not restore prior active artwork: $artName"
+    }
+  }
+  $publishArtifacts = @(Get-ChildItem -LiteralPath $themePaths.Root -Force | Where-Object {
+      $_.Name -like '.dream-tmp-package-*' -or $_.Name -like '.dream-backup-package-*'
+    })
+  if ($publishArtifacts.Count -ne 0) {
+    throw 'Publish rollback left a temporary package or backup directory.'
+  }
   $activeBeforeFailedCopy = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
   Remove-Item -LiteralPath (Join-Path $adaptiveTheme 'home-dark.jpg') -Force
   $failedActivationRejected = $false

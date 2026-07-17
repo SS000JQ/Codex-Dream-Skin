@@ -343,7 +343,8 @@ function New-DreamSkinThemePackageContent {
 function Copy-DreamSkinThemePackage {
   param(
     [Parameter(Mandatory = $true)][string]$SourceDirectory,
-    [Parameter(Mandatory = $true)][string]$DestinationDirectory
+    [Parameter(Mandatory = $true)][string]$DestinationDirectory,
+    [AllowNull()][scriptblock]$BeforePublish
   )
   $source = Read-DreamSkinTheme -ThemeDirectory $SourceDirectory
   $destination = [System.IO.Path]::GetFullPath($DestinationDirectory)
@@ -370,6 +371,7 @@ function Copy-DreamSkinThemePackage {
       Move-Item -LiteralPath $destination -Destination $backup
     }
     try {
+      if ($null -ne $BeforePublish) { & $BeforePublish }
       Move-Item -LiteralPath $stage -Destination $destination
       $published = $true
     } catch {
@@ -381,6 +383,9 @@ function Copy-DreamSkinThemePackage {
     if (Test-Path -LiteralPath $backup) {
       Assert-DreamSkinNoReparseComponents -Path $backup
       Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+      if (Test-Path -LiteralPath $backup) {
+        Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+      }
     }
   } finally {
     foreach ($cleanup in @($stage)) {
