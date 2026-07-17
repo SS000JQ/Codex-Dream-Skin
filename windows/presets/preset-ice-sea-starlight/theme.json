@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "ice-sea-starlight",
+  "name": "冰海星辉",
+  "image": "task-ambient.png",
+  "appearance": "auto",
+  "art": {
+    "homeLight": "home-light.png",
+    "homeDark": "home-dark.png",
+    "taskAmbient": "task-ambient.png",
+    "focusX": 0.76,
+    "focusY": 0.44,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "palette": {
+    "accent": "#20CFC3"
+  }
+}

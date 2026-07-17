@@ -253,6 +253,16 @@ function Initialize-DreamSkinThemeStore {
     Assert-DreamSkinNoReparseComponents -Path $presetTheme
     Copy-Item -LiteralPath (Join-Path $assetRoot 'theme.json') -Destination $presetTheme -Force
   }
+  $iceSeaSource = Join-Path $SkillRoot 'presets\preset-ice-sea-starlight'
+  $iceSeaDestination = Join-Path $paths.Saved 'preset-ice-sea-starlight'
+  $iceSeaDestinationTheme = Join-Path $iceSeaDestination 'theme.json'
+  $null = Read-DreamSkinTheme -ThemeDirectory $iceSeaSource
+  Assert-DreamSkinNoReparseComponents -Path $iceSeaDestination
+  Assert-DreamSkinNoReparseComponents -Path $iceSeaDestinationTheme
+  if (-not (Test-Path -LiteralPath $iceSeaDestinationTheme -PathType Leaf)) {
+    $null = Copy-DreamSkinThemePackage -SourceDirectory $iceSeaSource `
+      -DestinationDirectory $iceSeaDestination
+  }
   $null = Read-DreamSkinTheme -ThemeDirectory $paths.Active
   return $paths
 }

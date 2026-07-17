@@ -345,6 +345,29 @@ try {
     [System.IO.Path]::GetExtension($initialTheme.ImagePath) -cne '.jpg') {
     throw 'Default Windows theme did not seed the Arina Hashimoto wallpaper contract.'
   }
+  $initialSavedThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
+  $iceSeaPreset = @($initialSavedThemes | Where-Object { $_.Id -ceq 'ice-sea-starlight' })
+  if ($initialSavedThemes.Count -ne 2 -or $iceSeaPreset.Count -ne 1 -or
+    $iceSeaPreset[0].Name -cne '冰海星辉') {
+    throw 'Ice Sea Starlight was not seeded exactly once alongside the existing preset.'
+  }
+  $iceSeaPackage = Read-DreamSkinTheme -ThemeDirectory $iceSeaPreset[0].Path
+  if ($iceSeaPackage.Theme.appearance -cne 'auto' -or
+    $iceSeaPackage.Theme.image -cne 'task-ambient.png' -or
+    $iceSeaPackage.Theme.art.homeLight -cne 'home-light.png' -or
+    $iceSeaPackage.Theme.art.homeDark -cne 'home-dark.png' -or
+    $iceSeaPackage.Theme.art.taskAmbient -cne 'task-ambient.png' -or
+    $iceSeaPackage.Theme.art.focusX -ne 0.76 -or
+    $iceSeaPackage.Theme.art.focusY -ne 0.44 -or
+    $iceSeaPackage.Theme.art.safeArea -cne 'left' -or
+    $iceSeaPackage.Theme.art.taskMode -cne 'ambient' -or
+    $iceSeaPackage.Theme.palette.accent -cne '#20CFC3' -or
+    $iceSeaPackage.ImagePaths.background -cne (Join-Path $iceSeaPreset[0].Path 'task-ambient.png') -or
+    $iceSeaPackage.ImagePaths.homeLight -cne (Join-Path $iceSeaPreset[0].Path 'home-light.png') -or
+    $iceSeaPackage.ImagePaths.homeDark -cne (Join-Path $iceSeaPreset[0].Path 'home-dark.png') -or
+    $iceSeaPackage.ImagePaths.taskAmbient -cne (Join-Path $iceSeaPreset[0].Path 'task-ambient.png')) {
+    throw 'Ice Sea Starlight adaptive artwork paths were not seeded correctly.'
+  }
   $adaptiveTheme = Join-Path $temporaryRoot 'adaptive-theme'
   New-Item -ItemType Directory -Path $adaptiveTheme | Out-Null
   foreach ($adaptiveImage in @('home-light.jpg', 'home-dark.jpg', 'task-ambient.jpg')) {
@@ -467,7 +490,7 @@ try {
   }
   $preseededThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
   $preseededPreset = @($preseededThemes | Where-Object { $_.Id -ceq 'preset-romantic-rose' })
-  if ($preseededThemes.Count -ne 2 -or
+  if ($preseededThemes.Count -ne 3 -or
     $preseededPreset.Count -ne 1 -or
     $preseededPreset[0].Name -cne '桥本有菜') {
     throw 'Arina Hashimoto was not preseeded in the Windows saved-theme menu.'
@@ -481,15 +504,19 @@ try {
     -not (Test-DreamSkinThemePathWithin -Path $updatedTheme.ImagePath -Root $themePaths.Active)) {
     throw 'Imported image did not reset to the generic adaptive contract inside the managed directory.'
   }
+  $iceSeaThemePath = Join-Path $iceSeaPreset[0].Path 'theme.json'
+  $iceSeaThemeBefore = Read-DreamSkinUtf8File -Path $iceSeaThemePath
+  Write-DreamSkinUtf8FileAtomically -Path $iceSeaThemePath -Content ($iceSeaThemeBefore + "`r`n")
   $null = Initialize-DreamSkinThemeStore -SkillRoot $Root -StateRoot $themeStateRoot
   $idempotentTheme = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
   if ($idempotentTheme.Theme.id -cne 'custom' -or
-    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 2) {
+    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 3 -or
+    (Read-DreamSkinUtf8File -Path $iceSeaThemePath) -cne ($iceSeaThemeBefore + "`r`n")) {
     throw 'Theme-store initialization overwrote the active custom theme or duplicated its bundled preset.'
   }
   $savedTheme = Save-DreamSkinCurrentTheme -Name '已保存主题' -StateRoot $themeStateRoot
   if ($savedTheme.Theme.name -cne '已保存主题' -or
-    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 3) {
+    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 4) {
     throw 'Saved theme creation or discovery failed.'
   }
   $null = Use-DreamSkinSavedTheme -ThemeDirectory $savedTheme.Directory -StateRoot $themeStateRoot
