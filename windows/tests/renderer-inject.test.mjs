@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { loadPayload } from "../scripts/injector.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const windowsRoot = path.resolve(here, "..");
@@ -239,6 +240,13 @@ assert.equal(main.rootClasses.has("dream-theme-dark"), false);
 assert.equal(main.nodes.has("codex-dream-skin-style"), false);
 assert.equal(main.nodes.has("codex-dream-skin-chrome"), false);
 assert.deepEqual(main.revokedUrls, ["blob:fixture-1"]);
+
+const generatedLegacy = await loadPayload(path.join(windowsRoot, "assets"));
+const generatedLegacyFixture = createFixture({ shellPresent: true });
+const generatedLegacyResult = vm.runInNewContext(generatedLegacy.payload, generatedLegacyFixture.context);
+assert.equal(generatedLegacyResult.installed, true,
+  "The injector must keep generated single-image payloads executable by the current renderer.");
+assert.equal(generatedLegacyFixture.rootStyles.get("--dream-art"), 'url("blob:fixture-1")');
 
 const reinjected = createFixture({ shellPresent: true });
 vm.runInNewContext(payload, reinjected.context);

@@ -415,7 +415,7 @@ async function loadTheme(themeDir) {
   };
 }
 
-async function loadPayload(themeDir = path.join(root, "assets"), candidateTheme = null) {
+export async function loadPayload(themeDir = path.join(root, "assets"), candidateTheme = null) {
   const loadedTheme = candidateTheme ?? await loadTheme(themeDir);
   const [css, template] = await Promise.all([
     fs.readFile(path.join(root, "assets", "dream-skin.css"), "utf8"),
@@ -427,9 +427,12 @@ async function loadPayload(themeDir = path.join(root, "assets"), candidateTheme 
       : asset.extension === ".webp" ? "image/webp" : "image/png";
     return [key, `data:${mime};base64,${asset.imageBytes.toString("base64")}`];
   }));
+  const artPayload = loadedTheme.assetKeys.length === 1
+    ? artDataUrls.background
+    : artDataUrls;
   const payload = template
     .replace("__DREAM_CSS_JSON__", JSON.stringify(css))
-    .replace("__DREAM_ART_JSON__", JSON.stringify(artDataUrls))
+    .replace("__DREAM_ART_JSON__", JSON.stringify(artPayload))
     .replace("__DREAM_THEME_JSON__", JSON.stringify(loadedTheme.theme));
   const { assets, ...themeState } = loadedTheme;
   const assetSources = Object.fromEntries(loadedTheme.assetKeys.map((key) => [key, {
@@ -1013,6 +1016,7 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
   console.log(JSON.stringify({ pass: true, version: SKIN_VERSION, test: "loopback-cdp-validation" }));
   } else if (options.mode === "check-payload") {
     const loaded = await loadPayload(options.themeDir);
+    const currentSourceStamp = await readThemeSourceStamp(loaded);
     const unresolved = ["__DREAM_CSS_JSON__", "__DREAM_ART_JSON__", "__DREAM_THEME_JSON__"]
       .some((placeholder) => loaded.payload.includes(placeholder));
     if (unresolved) {
@@ -1025,6 +1029,10 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
       themeId: loaded.theme.id,
       appearance: loaded.theme.appearance,
       assetKeys: loaded.assetKeys,
+      artPayloadKind: loaded.assetKeys.length === 1 ? "string" : "map",
+      fingerprint: loaded.fingerprint,
+      sourceStamp: loaded.sourceStamp,
+      currentSourceStamp,
       art: loaded.theme.art,
       artMetadata: loaded.theme.artMetadata ?? null,
     }));

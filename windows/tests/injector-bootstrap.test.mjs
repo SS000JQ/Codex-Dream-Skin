@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const injectorPath = path.resolve(here, "../scripts/injector.mjs");
 const source = await fs.readFile(injectorPath, "utf8");
 
-async function checkThemePayload(art = {}) {
+async function checkThemePayload(art = {}, mutate = null) {
   const themeDir = await fs.mkdtemp(path.join(os.tmpdir(), "dream-skin-assets-"));
   const imageSource = path.resolve(here, "../assets/dream-reference.jpg");
   const assets = {
@@ -27,11 +27,17 @@ async function checkThemePayload(art = {}) {
     art,
   }), "utf8");
   try {
-    const result = spawnSync(process.execPath, [injectorPath, "--check-payload", "--theme-dir", themeDir], {
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
+    const check = () => {
+      const result = spawnSync(process.execPath, [injectorPath, "--check-payload", "--theme-dir", themeDir], {
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    const before = check();
+    if (!mutate) return before;
+    await mutate(themeDir);
+    return [before, check()];
   } finally {
     await fs.rm(themeDir, { recursive: true, force: true });
   }
@@ -47,6 +53,23 @@ const adaptivePayload = await checkThemePayload({
 });
 assert.deepEqual(adaptivePayload.assetKeys, ["background", "homeDark", "homeLight", "taskAmbient"],
   "Adaptive theme asset keys must be complete and deterministic.");
+assert.equal(legacyPayload.artPayloadKind, "string");
+assert.equal(adaptivePayload.artPayloadKind, "map");
+
+const [beforeOptionalChange, afterOptionalChange] = await checkThemePayload({ homeDark: "dark.jpg" },
+  async (themeDir) => {
+    const optionalPath = path.join(themeDir, "dark.jpg");
+    const bytes = await fs.readFile(optionalPath);
+    bytes[bytes.length - 1] ^= 1;
+    await fs.writeFile(optionalPath, bytes);
+  });
+assert.notEqual(afterOptionalChange.fingerprint, beforeOptionalChange.fingerprint,
+  "Changing only an optional asset must change the content fingerprint.");
+assert.notEqual(afterOptionalChange.sourceStamp, beforeOptionalChange.sourceStamp,
+  "Changing only an optional asset must change the cached source stamp.");
+assert.equal(beforeOptionalChange.currentSourceStamp, beforeOptionalChange.sourceStamp);
+assert.equal(afterOptionalChange.currentSourceStamp, afterOptionalChange.sourceStamp,
+  "The live source-stamp reader must include optional assets.");
 
 function createFixture() {
   const observers = [];
