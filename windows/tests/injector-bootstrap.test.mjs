@@ -2,12 +2,51 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { earlyPayloadFor } from "../scripts/injector.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const injectorPath = path.resolve(here, "../scripts/injector.mjs");
 const source = await fs.readFile(injectorPath, "utf8");
+
+async function checkThemePayload(art = {}) {
+  const themeDir = await fs.mkdtemp(path.join(os.tmpdir(), "dream-skin-assets-"));
+  const imageSource = path.resolve(here, "../assets/dream-reference.jpg");
+  const assets = {
+    background: "background.jpg",
+    homeLight: art.homeLight,
+    homeDark: art.homeDark,
+    taskAmbient: art.taskAmbient,
+  };
+  await Promise.all(Object.values(assets).filter(Boolean).map((name) => fs.copyFile(imageSource, path.join(themeDir, name))));
+  await fs.writeFile(path.join(themeDir, "theme.json"), JSON.stringify({
+    id: "asset-map-fixture",
+    image: assets.background,
+    art,
+  }), "utf8");
+  try {
+    const result = spawnSync(process.execPath, [injectorPath, "--check-payload", "--theme-dir", themeDir], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  } finally {
+    await fs.rm(themeDir, { recursive: true, force: true });
+  }
+}
+
+const legacyPayload = await checkThemePayload();
+assert.deepEqual(legacyPayload.assetKeys, ["background"], "Legacy themes expose only their background asset.");
+
+const adaptivePayload = await checkThemePayload({
+  taskAmbient: "task.jpg",
+  homeLight: "light.jpg",
+  homeDark: "dark.jpg",
+});
+assert.deepEqual(adaptivePayload.assetKeys, ["background", "homeDark", "homeLight", "taskAmbient"],
+  "Adaptive theme asset keys must be complete and deterministic.");
 
 function createFixture() {
   const observers = [];

@@ -304,6 +304,51 @@ function normalizedText(value, name, fallback, maxLength = 120) {
   return value;
 }
 
+const THEME_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+async function loadThemeImage(realThemeDir, relativePath, fieldName) {
+  const requestedPath = normalizedText(relativePath, fieldName, null, 240);
+  if (!requestedPath || path.isAbsolute(requestedPath)) {
+    throw new Error(`${fieldName} must be a relative path`);
+  }
+  const normalizedPath = path.normalize(requestedPath);
+  const imagePath = path.resolve(realThemeDir, normalizedPath);
+  const relativeImage = path.relative(realThemeDir, imagePath);
+  if (!relativeImage || relativeImage.startsWith("..") || path.isAbsolute(relativeImage)) {
+    throw new Error(`${fieldName} must remain inside the selected theme directory`);
+  }
+  const extension = path.extname(imagePath).toLowerCase();
+  if (!THEME_IMAGE_EXTENSIONS.has(extension)) {
+    throw new Error(`Unsupported ${fieldName} format: ${extension || "missing"}`);
+  }
+  const realImagePath = await fs.realpath(imagePath);
+  const realRelativeImage = path.relative(realThemeDir, realImagePath);
+  if (!realRelativeImage || realRelativeImage.startsWith("..") || path.isAbsolute(realRelativeImage)) {
+    throw new Error(`${fieldName} cannot escape through a link or junction`);
+  }
+  const imageStat = await fs.stat(realImagePath);
+  if (!imageStat.isFile()) throw new Error(`${fieldName} is not a file`);
+  if (imageStat.size < 1 || imageStat.size > MAX_ART_BYTES) {
+    throw new Error(`${fieldName} must be between 1 byte and ${MAX_ART_BYTES / 1024 / 1024} MB`);
+  }
+  const imageBytes = await fs.readFile(realImagePath);
+  if (imageBytes.length < 1 || imageBytes.length > MAX_ART_BYTES) {
+    throw new Error(`${fieldName} must be between 1 byte and ${MAX_ART_BYTES / 1024 / 1024} MB`);
+  }
+  const metadata = readImageMetadata(imageBytes, extension);
+  if (!metadata) {
+    throw new Error(`${fieldName} metadata is invalid or exceeds the 16384px / 50MP safety limit`);
+  }
+  return {
+    relativePath: relativeImage.split(path.sep).join("/"),
+    imagePath: realImagePath,
+    imageBytes,
+    imageStat,
+    extension,
+    metadata,
+  };
+}
+
 async function loadTheme(themeDir) {
   const realThemeDir = await fs.realpath(themeDir);
   const themePath = path.join(realThemeDir, "theme.json");
@@ -312,29 +357,13 @@ async function loadTheme(themeDir) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Theme root must be an object");
   }
-  const image = normalizedText(raw.image, "image", null, 240);
-  if (!image || path.isAbsolute(image)) throw new Error("Theme image must be a relative path");
-  const imagePath = path.resolve(realThemeDir, image);
-  const relativeImage = path.relative(realThemeDir, imagePath);
-  if (!relativeImage || relativeImage.startsWith("..") || path.isAbsolute(relativeImage)) {
-    throw new Error("Theme image must remain inside the selected theme directory");
-  }
-  const extension = path.extname(imagePath).toLowerCase();
-  if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
-    throw new Error(`Unsupported theme image format: ${extension || "missing"}`);
-  }
-  const realImagePath = await fs.realpath(imagePath);
-  const realRelativeImage = path.relative(realThemeDir, realImagePath);
-  if (!realRelativeImage || realRelativeImage.startsWith("..") || path.isAbsolute(realRelativeImage)) {
-    throw new Error("Theme image cannot escape through a link or junction");
-  }
   const art = raw.art && typeof raw.art === "object" && !Array.isArray(raw.art) ? raw.art : {};
   const palette = raw.palette && typeof raw.palette === "object" && !Array.isArray(raw.palette)
     ? raw.palette : {};
   const theme = {
     id: normalizedText(raw.id, "id", "custom", 80),
     name: normalizedText(raw.name, "name", "Codex Dream Skin", 120),
-    image,
+    image: null,
     appearance: normalizedChoice(raw.appearance, "appearance", THEME_CHOICES.appearance, "auto"),
     art: {
       focusX: normalizedUnit(art.focusX, "art.focusX"),
@@ -344,6 +373,24 @@ async function loadTheme(themeDir) {
     },
     palette: {},
   };
+  const assetRequests = {
+    background: [raw.image, "image"],
+    homeDark: [art.homeDark, "art.homeDark"],
+    homeLight: [art.homeLight, "art.homeLight"],
+    taskAmbient: [art.taskAmbient, "art.taskAmbient"],
+  };
+  const assetKeys = Object.keys(assetRequests).filter((key) => assetRequests[key][0] !== null &&
+    assetRequests[key][0] !== undefined && assetRequests[key][0] !== "").sort();
+  if (!assetKeys.includes("background")) throw new Error("image must be a relative path");
+  const loadedAssets = await Promise.all(assetKeys.map(async (key) => [
+    key,
+    await loadThemeImage(realThemeDir, ...assetRequests[key]),
+  ]));
+  const assets = Object.fromEntries(loadedAssets);
+  theme.image = assets.background.relativePath;
+  for (const key of ["homeLight", "homeDark", "taskAmbient"]) {
+    if (assets[key]) theme.art[key] = assets[key].relativePath;
+  }
   if (typeof palette.accent === "string" && palette.accent.trim()) {
     const accent = palette.accent.trim();
     if (!/^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i.test(accent)) {
@@ -351,33 +398,20 @@ async function loadTheme(themeDir) {
     }
     theme.palette.accent = accent;
   }
-  const [themeStat, imageStat] = await Promise.all([fs.stat(themePath), fs.stat(realImagePath)]);
-  if (!imageStat.isFile()) throw new Error("Theme image is not a file");
-  if (imageStat.size < 1) throw new Error("Theme image cannot be empty");
-  if (imageStat.size > MAX_ART_BYTES) {
-    throw new Error(`Theme image exceeds the ${MAX_ART_BYTES / 1024 / 1024} MB limit`);
-  }
-  const imageBytes = await fs.readFile(realImagePath);
-  if (imageBytes.length < 1 || imageBytes.length > MAX_ART_BYTES) {
-    throw new Error(`Theme image must be between 1 byte and ${MAX_ART_BYTES / 1024 / 1024} MB`);
-  }
-  const artMetadata = readImageMetadata(imageBytes, extension);
-  if (!artMetadata) {
-    throw new Error("Theme image metadata is invalid or exceeds the 16384px / 50MP safety limit");
-  }
-  theme.artMetadata = artMetadata;
-  const fingerprint = createHash("sha256")
-    .update(themeText, "utf8")
-    .update("\0")
-    .update(imageBytes)
-    .digest("hex");
+  const themeStat = await fs.stat(themePath);
+  theme.artMetadata = assets.background.metadata;
+  const hash = createHash("sha256").update(themeText, "utf8");
+  for (const key of assetKeys) hash.update("\0").update(key).update("\0").update(assets[key].imageBytes);
+  const fingerprint = hash.digest("hex");
+  const sourceStamp = [themeStat, ...assetKeys.map((key) => assets[key].imageStat)]
+    .map((stat) => `${stat.size}:${stat.mtimeMs}`).join(":");
   return {
     theme,
     themePath,
-    imagePath: realImagePath,
-    imageBytes,
+    assets,
+    assetKeys,
     fingerprint,
-    sourceStamp: `${themeStat.size}:${themeStat.mtimeMs}:${imageStat.size}:${imageStat.mtimeMs}`,
+    sourceStamp,
   };
 }
 
@@ -387,16 +421,21 @@ async function loadPayload(themeDir = path.join(root, "assets"), candidateTheme 
     fs.readFile(path.join(root, "assets", "dream-skin.css"), "utf8"),
     fs.readFile(path.join(root, "assets", "renderer-inject.js"), "utf8"),
   ]);
-  const extension = path.extname(loadedTheme.imagePath).toLowerCase();
-  const mime = extension === ".jpg" || extension === ".jpeg" ? "image/jpeg"
-    : extension === ".webp" ? "image/webp" : "image/png";
-  const artDataUrl = `data:${mime};base64,${loadedTheme.imageBytes.toString("base64")}`;
+  const artDataUrls = Object.fromEntries(loadedTheme.assetKeys.map((key) => {
+    const asset = loadedTheme.assets[key];
+    const mime = asset.extension === ".jpg" || asset.extension === ".jpeg" ? "image/jpeg"
+      : asset.extension === ".webp" ? "image/webp" : "image/png";
+    return [key, `data:${mime};base64,${asset.imageBytes.toString("base64")}`];
+  }));
   const payload = template
     .replace("__DREAM_CSS_JSON__", JSON.stringify(css))
-    .replace("__DREAM_ART_JSON__", JSON.stringify(artDataUrl))
+    .replace("__DREAM_ART_JSON__", JSON.stringify(artDataUrls))
     .replace("__DREAM_THEME_JSON__", JSON.stringify(loadedTheme.theme));
-  const { imageBytes: _imageBytes, ...themeState } = loadedTheme;
-  return { ...themeState, payload };
+  const { assets, ...themeState } = loadedTheme;
+  const assetSources = Object.fromEntries(loadedTheme.assetKeys.map((key) => [key, {
+    imagePath: assets[key].imagePath,
+  }]));
+  return { ...themeState, assets: assetSources, payload };
 }
 
 async function fileExists(filePath) {
@@ -410,11 +449,11 @@ async function fileExists(filePath) {
 }
 
 async function readThemeSourceStamp(loadedTheme) {
-  const [themeStat, imageStat] = await Promise.all([
+  const stats = await Promise.all([
     fs.stat(loadedTheme.themePath),
-    fs.stat(loadedTheme.imagePath),
+    ...loadedTheme.assetKeys.map((key) => fs.stat(loadedTheme.assets[key].imagePath)),
   ]);
-  return `${themeStat.size}:${themeStat.mtimeMs}:${imageStat.size}:${imageStat.mtimeMs}`;
+  return stats.map((stat) => `${stat.size}:${stat.mtimeMs}`).join(":");
 }
 
 async function probeSession(session) {
@@ -985,6 +1024,7 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
       payloadBytes: Buffer.byteLength(loaded.payload),
       themeId: loaded.theme.id,
       appearance: loaded.theme.appearance,
+      assetKeys: loaded.assetKeys,
       art: loaded.theme.art,
       artMetadata: loaded.theme.artMetadata ?? null,
     }));
