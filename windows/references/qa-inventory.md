@@ -27,6 +27,12 @@
 
 ## Visual checks
 
+- Exercise all four appearance/route states: light home, dark home, light task, and dark task. Confirm each state selects the intended artwork and keeps native content readable.
+- Cycle Home -> Task -> Home repeatedly while also cycling light -> dark -> auto appearance; confirm scene artwork and surface strength follow every transition without stale classes or flashes of the previous scene.
+- Repeat the four-state pass at 16:9, 16:10, and a narrow responsive width. Confirm focus/cropping remains intentional, no horizontal scrolling appears, and native controls are not covered.
+- In every state, exercise the project selector, suggestion cards, sidebar routes, composer, menus, dialogs, and scrolling to confirm the scene treatment never intercepts pointer or keyboard interaction.
+- Finish with Restore and confirm all artwork, scene classes, and injected styling disappear; reopen Codex normally and confirm native appearance and interactions remain intact.
+
 - 1280x820 initial home: the declared focus stays in frame, the text-safe side remains readable, the real project utility row and composer form one coherent surface, and no horizontal scrolling appears.
 - Narrower window: accept Codex's native responsive card reduction or omission; no essential control is covered and wallpaper cropping preserves the focus/safe-area contract.
 - Normal task: the wallpaper is visibly quieter than home, messages keep high contrast, and composer does not overlap content.
