@@ -391,10 +391,39 @@ try {
       throw "Unsafe adaptive artwork path was accepted: $unsafeHomeLight"
     }
   }
+  Write-DreamSkinUtf8FileAtomically -Path (Join-Path $adaptiveTheme 'theme.json') -Content @'
+{
+  "id": "adaptive-fixture",
+  "name": "Adaptive fixture",
+  "image": "task-ambient.jpg",
+  "art": {
+    "homeLight": "home-light.jpg",
+    "homeDark": "home-dark.jpg",
+    "taskAmbient": "task-ambient.jpg"
+  }
+}
+'@
+  $activeAdaptive = Copy-DreamSkinThemeToActive -SourceDirectory $adaptiveTheme -StateRoot $themeStateRoot
+  $savedAdaptive = Save-DreamSkinCurrentTheme -Name '已保存自适应主题' -StateRoot $themeStateRoot
+  $null = Set-DreamSkinActiveTheme -ImagePath (Join-Path $Root 'assets\dream-reference.jpg') `
+    -Theme $null -Name '单图主题' -StateRoot $themeStateRoot
+  $restoredAdaptive = Use-DreamSkinSavedTheme -ThemeDirectory $savedAdaptive.Directory -StateRoot $themeStateRoot
+  foreach ($artName in @('background', 'homeLight', 'homeDark', 'taskAmbient')) {
+    if (-not $activeAdaptive.ImagePaths.PSObject.Properties[$artName] -or
+      -not $savedAdaptive.ImagePaths.PSObject.Properties[$artName] -or
+      -not $restoredAdaptive.ImagePaths.PSObject.Properties[$artName] -or
+      -not (Test-DreamSkinThemePathWithin -Path $restoredAdaptive.ImagePaths.$artName -Root $themePaths.Active)) {
+      throw "Adaptive artwork did not survive active/save/restore roundtrip: $artName"
+    }
+  }
+  if ($restoredAdaptive.ImagePaths.background -cne $restoredAdaptive.ImagePaths.taskAmbient) {
+    throw 'Duplicate background/taskAmbient source artwork was not deduplicated in the active package.'
+  }
   $preseededThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
-  if ($preseededThemes.Count -ne 1 -or
-    $preseededThemes[0].Id -cne 'preset-romantic-rose' -or
-    $preseededThemes[0].Name -cne '桥本有菜') {
+  $preseededPreset = @($preseededThemes | Where-Object { $_.Id -ceq 'preset-romantic-rose' })
+  if ($preseededThemes.Count -ne 2 -or
+    $preseededPreset.Count -ne 1 -or
+    $preseededPreset[0].Name -cne '桥本有菜') {
     throw 'Arina Hashimoto was not preseeded in the Windows saved-theme menu.'
   }
   $updatedTheme = Set-DreamSkinActiveTheme -ImagePath (Join-Path $Root 'assets\dream-reference.jpg') `
@@ -409,11 +438,12 @@ try {
   $null = Initialize-DreamSkinThemeStore -SkillRoot $Root -StateRoot $themeStateRoot
   $idempotentTheme = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
   if ($idempotentTheme.Theme.id -cne 'custom' -or
-    @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot).Count -ne 1) {
+    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 2) {
     throw 'Theme-store initialization overwrote the active custom theme or duplicated its bundled preset.'
   }
   $savedTheme = Save-DreamSkinCurrentTheme -Name '已保存主题' -StateRoot $themeStateRoot
-  if ($savedTheme.Theme.name -cne '已保存主题' -or @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot).Count -ne 2) {
+  if ($savedTheme.Theme.name -cne '已保存主题' -or
+    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 3) {
     throw 'Saved theme creation or discovery failed.'
   }
   $null = Use-DreamSkinSavedTheme -ThemeDirectory $savedTheme.Directory -StateRoot $themeStateRoot
