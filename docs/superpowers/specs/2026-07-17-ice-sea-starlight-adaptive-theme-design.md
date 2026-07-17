@@ -40,9 +40,9 @@ The theme uses the following logical schema:
 {
   "id": "ice-sea-starlight",
   "name": "冰海星辉",
+  "image": "task-ambient.png",
   "appearance": "auto",
   "art": {
-    "background": "task-ambient.png",
     "homeLight": "home-light.png",
     "homeDark": "home-dark.png",
     "taskAmbient": "task-ambient.png",
@@ -62,7 +62,7 @@ The theme uses the following logical schema:
 }
 ```
 
-`art.background` remains mandatory as the compatibility fallback. The three adaptive paths are optional. Existing manifests that only provide `background` retain their current behavior.
+The existing top-level `image` field remains mandatory as the compatibility fallback. The three adaptive paths are optional. Existing manifests that only provide `image` retain their current behavior.
 
 ## Runtime Architecture
 
@@ -83,10 +83,10 @@ The selected artwork is:
 
 | Route | Appearance | Artwork |
 | --- | --- | --- |
-| Home | Light | `homeLight`, then `background` |
-| Home | Dark | `homeDark`, then `background` |
-| Task | Light or dark | `taskAmbient`, then `background` |
-| Unknown | Any | `taskAmbient`, then `background` |
+| Home | Light | `homeLight`, then `image` |
+| Home | Dark | `homeDark`, then `image` |
+| Task | Light or dark | `taskAmbient`, then `image` |
+| Unknown | Any | `taskAmbient`, then `image` |
 
 ### Renderer updates
 
@@ -111,7 +111,7 @@ Use `task-ambient.png` with a stronger content surface than either home state. T
 ## Error Handling and Recovery
 
 - Reject malformed JSON, unsupported formats, absolute paths, traversal paths, and assets outside the theme directory.
-- If an optional adaptive asset is absent, use `art.background` for that scene.
+- If an optional adaptive asset is absent, use the top-level `image` asset for that scene.
 - If renderer route detection becomes incompatible after a Codex update, treat the route as `task` and use the ambient/fallback background.
 - If injection cannot verify the expected native shell markers, do not add the skin.
 - Restore removes injected classes, custom properties, observers, object URLs, and decorative DOM, then closes the recorded CDP session under the existing identity checks.
