@@ -311,6 +311,13 @@ const adaptiveChrome = adaptive.nodes.get("codex-dream-skin-chrome");
 adaptiveState.ensure();
 assert.equal(adaptive.nodes.get("codex-dream-skin-style"), adaptiveStyle);
 assert.equal(adaptive.nodes.get("codex-dream-skin-chrome"), adaptiveChrome);
+adaptive.setShellPresent(false);
+adaptiveState.ensure();
+assert.equal(adaptive.rootStyles.has("--dream-art"), false);
+adaptive.setShellPresent(true);
+adaptiveState.ensure();
+assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-4")',
+  "Artwork must be restored after an auxiliary-shell transition clears the skin DOM.");
 
 const fallback = createFixture({ shellPresent: true, homePresent: true, shellAppearance: "dark" });
 vm.runInNewContext(buildPayload({ appearance: "auto" }, {
@@ -319,6 +326,29 @@ vm.runInNewContext(buildPayload({ appearance: "auto" }, {
 }), fallback.context);
 assert.equal(fallback.rootStyles.get("--dream-art"), 'url("blob:fixture-1")');
 assert.equal(fallback.rootClasses.has("dream-scene-home-dark"), true);
+
+const deduplicated = createFixture({ shellPresent: true });
+vm.runInNewContext(buildPayload({}, {
+  background: adaptiveAssets.background,
+  taskAmbient: adaptiveAssets.background,
+}), deduplicated.context);
+assert.equal(deduplicated.objectUrlCount, 1,
+  "Logical scene keys with identical data must share one decoded object URL.");
+assert.equal(deduplicated.context.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+assert.deepEqual(deduplicated.revokedUrls, ["blob:fixture-1"]);
+
+const invalidReinjection = createFixture({ shellPresent: true });
+vm.runInNewContext(payload, invalidReinjection.context);
+const validBeforeInvalid = invalidReinjection.context.window.__CODEX_DREAM_SKIN_STATE__;
+vm.runInNewContext(buildPayload({}, {
+  background: "not-a-data-url",
+  taskAmbient: "data:image/png;base64,%%%",
+}), invalidReinjection.context);
+assert.deepEqual(invalidReinjection.revokedUrls, ["blob:fixture-1"]);
+assert.equal(invalidReinjection.rootStyles.has("--dream-art"), false,
+  "Invalid reinjection must not leave a revoked artwork URL active.");
+assert.equal(invalidReinjection.context.window.__CODEX_DREAM_SKIN_STATE__.currentArtUrl, null);
+assert.equal(validBeforeInvalid.cleanup(), false);
 
 vm.runInNewContext(adaptivePayload, adaptive.context);
 const replacementState = adaptive.context.window.__CODEX_DREAM_SKIN_STATE__;

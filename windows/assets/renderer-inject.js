@@ -109,9 +109,14 @@
     ? { background: rawArtDataUrls }
     : rawArtDataUrls && typeof rawArtDataUrls === "object" ? rawArtDataUrls : {};
   const artUrls = {};
+  const decodedByDataUrl = new Map();
   for (const key of ["background", "homeLight", "homeDark", "taskAmbient"]) {
     const value = normalizedArtDataUrls[key];
-    const url = decodeArt(value);
+    let url = typeof value === "string" ? decodedByDataUrl.get(value) : null;
+    if (!url) {
+      url = decodeArt(value);
+      if (url) decodedByDataUrl.set(value, url);
+    }
     if (url) artUrls[key] = url;
   }
   const artUrl = artUrls.background || Object.values(artUrls)[0] || null;
@@ -303,6 +308,8 @@
     document.querySelectorAll(`.${HOME_UTILITY_CLASS}`).forEach((node) => node.classList.remove(HOME_UTILITY_CLASS));
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(CHROME_ID)?.remove();
+    const state = window[STATE_KEY];
+    if (state?.installToken === installToken) state.currentArtUrl = null;
   };
 
   const selectScene = (home, appearance) => home
@@ -345,6 +352,9 @@
     if (selectedArtUrl && state?.currentArtUrl !== selectedArtUrl) {
       root.style.setProperty("--dream-art", `url("${selectedArtUrl}")`);
       state.currentArtUrl = selectedArtUrl;
+    } else if (!selectedArtUrl) {
+      root.style.removeProperty("--dream-art");
+      if (state) state.currentArtUrl = null;
     }
     if (state) state.currentScene = scene;
     root.style.setProperty("--dream-art-position", `${Math.round(focusX * 100)}% ${Math.round(focusY * 100)}%`);
