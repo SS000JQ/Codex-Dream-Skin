@@ -419,6 +419,33 @@ try {
   if ($restoredAdaptive.ImagePaths.background -cne $restoredAdaptive.ImagePaths.taskAmbient) {
     throw 'Duplicate background/taskAmbient source artwork was not deduplicated in the active package.'
   }
+  $activeBeforeFailedCopy = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
+  Remove-Item -LiteralPath (Join-Path $adaptiveTheme 'home-dark.jpg') -Force
+  $failedActivationRejected = $false
+  try {
+    $null = Copy-DreamSkinThemeToActive -SourceDirectory $adaptiveTheme -StateRoot $themeStateRoot
+  } catch { $failedActivationRejected = $true }
+  $activeAfterFailedCopy = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
+  if (-not $failedActivationRejected -or
+    $activeAfterFailedCopy.Theme.id -cne $activeBeforeFailedCopy.Theme.id -or
+    $activeAfterFailedCopy.ImagePaths.homeDark -cne $activeBeforeFailedCopy.ImagePaths.homeDark) {
+    throw 'Failed package activation did not preserve the prior valid active theme.'
+  }
+  $savedDirectoriesBeforeFailure = @(Get-ChildItem -LiteralPath $themePaths.Saved -Directory -Force)
+  $lockedImage = [System.IO.File]::Open($activeAfterFailedCopy.ImagePaths.homeLight,
+    [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+  $failedSaveRejected = $false
+  try {
+    try { $null = Save-DreamSkinCurrentTheme -Name '应失败保存' -StateRoot $themeStateRoot } catch {
+      $failedSaveRejected = $true
+    }
+  } finally { $lockedImage.Dispose() }
+  $savedDirectoriesAfterFailure = @(Get-ChildItem -LiteralPath $themePaths.Saved -Directory -Force)
+  if (-not $failedSaveRejected -or
+    $savedDirectoriesAfterFailure.Count -ne $savedDirectoriesBeforeFailure.Count -or
+    @($savedDirectoriesAfterFailure | Where-Object { $_.Name -like '.dream-tmp-*' }).Count -ne 0) {
+    throw 'Failed theme save left a discovered or partial saved-theme directory.'
+  }
   $preseededThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
   $preseededPreset = @($preseededThemes | Where-Object { $_.Id -ceq 'preset-romantic-rose' })
   if ($preseededThemes.Count -ne 2 -or

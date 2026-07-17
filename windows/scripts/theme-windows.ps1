@@ -263,28 +263,21 @@ function New-DreamSkinThemeImageName {
     [guid]::NewGuid().ToString('N').Substring(0, 8) + $Extension.ToLowerInvariant()
 }
 
-function Copy-DreamSkinThemePackage {
+function New-DreamSkinThemePackageContent {
   param(
-    [Parameter(Mandatory = $true)][string]$SourceDirectory,
-    [Parameter(Mandatory = $true)][string]$DestinationDirectory
+    [Parameter(Mandatory = $true)][object]$Source,
+    [Parameter(Mandatory = $true)][string]$DestinationDirectory,
+    [AllowNull()][object]$Theme
   )
-  $source = Read-DreamSkinTheme -ThemeDirectory $SourceDirectory
   $destination = [System.IO.Path]::GetFullPath($DestinationDirectory)
-  if ($source.Directory.Equals($destination, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Theme package source and destination must be different directories.'
-  }
   Assert-DreamSkinNoReparseComponents -Path $destination
-  if (Test-Path -LiteralPath $destination -PathType Leaf) {
-    throw "Theme package destination is a file: $destination"
-  }
   New-Item -ItemType Directory -Force -Path $destination | Out-Null
   Assert-DreamSkinNoReparseComponents -Path $destination
-
-  $theme = $source.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
-  $references = [ordered]@{ image = $source.ImagePath }
+  if ($null -eq $Theme) { $Theme = $Source.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json }
+  $references = [ordered]@{ image = $Source.ImagePath }
   foreach ($artName in @('homeLight', 'homeDark', 'taskAmbient')) {
-    if ($source.ImagePaths.PSObject.Properties[$artName]) {
-      $references["art.$artName"] = $source.ImagePaths.$artName
+    if ($Source.ImagePaths.PSObject.Properties[$artName]) {
+      $references["art.$artName"] = $Source.ImagePaths.$artName
     }
   }
   $copiedBySource = @{}
@@ -315,10 +308,10 @@ function Copy-DreamSkinThemePackage {
         $copiedBySource[$sourceKey] = $imageName
       }
       if ($referenceName -eq 'image') {
-        $theme.image = $imageName
+        $Theme.image = $imageName
       } else {
         $artName = $referenceName.Substring(4)
-        $theme.art.PSObject.Properties[$artName].Value = $imageName
+        $Theme.art.PSObject.Properties[$artName].Value = $imageName
       }
     }
 
@@ -338,10 +331,67 @@ function Copy-DreamSkinThemePackage {
       Move-Item -LiteralPath $file.Temporary -Destination $target
       Assert-DreamSkinImageFile -Path $target
     }
-    Write-DreamSkinTheme -ThemeDirectory $destination -Theme $theme
+    Write-DreamSkinTheme -ThemeDirectory $destination -Theme $Theme
   } finally {
     foreach ($file in $temporaryFiles) {
       Remove-Item -LiteralPath $file.Temporary -Force -ErrorAction SilentlyContinue
+    }
+  }
+  return Read-DreamSkinTheme -ThemeDirectory $destination
+}
+
+function Copy-DreamSkinThemePackage {
+  param(
+    [Parameter(Mandatory = $true)][string]$SourceDirectory,
+    [Parameter(Mandatory = $true)][string]$DestinationDirectory
+  )
+  $source = Read-DreamSkinTheme -ThemeDirectory $SourceDirectory
+  $destination = [System.IO.Path]::GetFullPath($DestinationDirectory)
+  if ($source.Directory.Equals($destination, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Theme package source and destination must be different directories.'
+  }
+  $parent = [System.IO.Path]::GetDirectoryName($destination)
+  Assert-DreamSkinNoReparseComponents -Path $parent
+  New-Item -ItemType Directory -Force -Path $parent | Out-Null
+  Assert-DreamSkinNoReparseComponents -Path $parent
+  if (Test-Path -LiteralPath $destination -PathType Leaf) {
+    throw "Theme package destination is a file: $destination"
+  }
+  Assert-DreamSkinNoReparseComponents -Path $destination
+  $stage = Join-Path $parent ('.dream-tmp-package-' + [guid]::NewGuid().ToString('N'))
+  $backup = Join-Path $parent ('.dream-backup-package-' + [guid]::NewGuid().ToString('N'))
+  $hadDestination = Test-Path -LiteralPath $destination -PathType Container
+  $published = $false
+  try {
+    $null = New-DreamSkinThemePackageContent -Source $source -DestinationDirectory $stage -Theme $null
+    $null = Read-DreamSkinTheme -ThemeDirectory $stage
+    if ($hadDestination) {
+      Assert-DreamSkinNoReparseComponents -Path $destination
+      Move-Item -LiteralPath $destination -Destination $backup
+    }
+    try {
+      Move-Item -LiteralPath $stage -Destination $destination
+      $published = $true
+    } catch {
+      if ($hadDestination -and (Test-Path -LiteralPath $backup)) {
+        Move-Item -LiteralPath $backup -Destination $destination
+      }
+      throw
+    }
+    if (Test-Path -LiteralPath $backup) {
+      Assert-DreamSkinNoReparseComponents -Path $backup
+      Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  } finally {
+    foreach ($cleanup in @($stage)) {
+      if (Test-Path -LiteralPath $cleanup) {
+        Assert-DreamSkinNoReparseComponents -Path $cleanup
+        Remove-Item -LiteralPath $cleanup -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    }
+    if (-not $published -and $hadDestination -and (Test-Path -LiteralPath $backup) -and
+      -not (Test-Path -LiteralPath $destination)) {
+      Move-Item -LiteralPath $backup -Destination $destination
     }
   }
   return Read-DreamSkinTheme -ThemeDirectory $destination
@@ -436,15 +486,24 @@ function Save-DreamSkinCurrentTheme {
   $paths = Get-DreamSkinThemePaths -StateRoot $StateRoot
   Ensure-DreamSkinManagedDirectory -Path $paths.Root -Root $paths.Root
   Ensure-DreamSkinManagedDirectory -Path $paths.Saved -Root $paths.Root
+  $active = Read-DreamSkinTheme -ThemeDirectory $paths.Active
   $id = (Get-Date).ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
   $destination = Join-Path $paths.Saved $id
-  Ensure-DreamSkinManagedDirectory -Path $destination -Root $paths.Root
-  $copied = Copy-DreamSkinThemePackage -SourceDirectory $paths.Active -DestinationDirectory $destination
-  $theme = $copied.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+  $temporary = Join-Path $paths.Saved ('.dream-tmp-theme-' + [guid]::NewGuid().ToString('N'))
+  $theme = $active.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
   $theme.id = $id
   $theme.name = $trimmed
-  Remove-Item -LiteralPath $copied.ThemePath -Force
-  Write-DreamSkinTheme -ThemeDirectory $destination -Theme $theme
+  try {
+    $null = New-DreamSkinThemePackageContent -Source $active -DestinationDirectory $temporary -Theme $theme
+    $null = Read-DreamSkinTheme -ThemeDirectory $temporary
+    Assert-DreamSkinNoReparseComponents -Path $destination
+    Move-Item -LiteralPath $temporary -Destination $destination
+  } finally {
+    if (Test-Path -LiteralPath $temporary) {
+      Assert-DreamSkinNoReparseComponents -Path $temporary
+      Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
   return Read-DreamSkinTheme -ThemeDirectory $destination
 }
 
