@@ -18,7 +18,9 @@
     "dream-task-ambient",
     "dream-task-banner",
     "dream-task-off",
-    "dream-art-adaptive-scenes",
+    "dream-art-has-home-light",
+    "dream-art-has-home-dark",
+    "dream-art-has-task-ambient",
     "dream-scene-home-light",
     "dream-scene-home-dark",
     "dream-scene-task",
@@ -124,7 +126,11 @@
   }
   const artUrl = artUrls.background || Object.values(artUrls)[0] || null;
   const config = normalizeConfig(rawConfig);
-  const hasAdaptiveScenes = config.adaptiveArtKeys.some((key) => Boolean(artUrls[key]));
+  const sceneCapabilities = {
+    homeLight: config.adaptiveArtKeys.includes("homeLight") && Boolean(artUrls.homeLight),
+    homeDark: config.adaptiveArtKeys.includes("homeDark") && Boolean(artUrls.homeDark),
+    taskAmbient: config.adaptiveArtKeys.includes("taskAmbient") && Boolean(artUrls.taskAmbient),
+  };
   let profile = {
     ...defaultProfile,
     aspect: config.initialAspect ?? defaultProfile.aspect,
@@ -340,7 +346,9 @@
     root.classList.toggle("dream-theme-dark", appearance === "dark");
     root.classList.toggle("dream-art-wide", profile.aspect >= 1.75);
     root.classList.toggle("dream-art-standard", profile.aspect < 1.75);
-    root.classList.toggle("dream-art-adaptive-scenes", hasAdaptiveScenes);
+    root.classList.toggle("dream-art-has-home-light", sceneCapabilities.homeLight);
+    root.classList.toggle("dream-art-has-home-dark", sceneCapabilities.homeDark);
+    root.classList.toggle("dream-art-has-task-ambient", sceneCapabilities.taskAmbient);
     for (const value of ["left", "center", "right"]) {
       root.classList.toggle(`dream-focus-${value}`, focus === value);
     }

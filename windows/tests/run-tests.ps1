@@ -593,7 +593,9 @@ try {
     '.dream-scene-home-dark',
     '.dream-scene-task',
     '--dream-scene-surface-strength',
-    '.dream-art-adaptive-scenes.dream-scene-home-light',
+    '.dream-art-has-home-light.dream-scene-home-light',
+    '.dream-art-has-home-dark.dream-scene-home-dark',
+    '.dream-art-has-task-ambient.dream-scene-task',
     'var(--dream-immersive-edge) var(--dream-scene-surface-strength)',
     'calc(100% - var(--dream-scene-surface-strength))',
     'background-position: var(--dream-art-position)',
@@ -602,6 +604,18 @@ try {
     ':is(.dream-task-ambient, .dream-task-banner):has(main.main-surface:not(.dream-home-shell))'
   )) {
     if (-not $css.Contains($requiredCss)) { throw "Windows immersive CSS is missing: $requiredCss" }
+  }
+  $sceneStrengthContracts = [ordered]@{
+    ':root.codex-dream-skin.dream-art-has-home-light.dream-scene-home-light' = '72%'
+    ':root.codex-dream-skin.dream-art-has-home-dark.dream-scene-home-dark' = '78%'
+    ':root.codex-dream-skin.dream-art-has-task-ambient.dream-scene-task' = '91%'
+  }
+  foreach ($sceneSelector in $sceneStrengthContracts.Keys) {
+    $scenePattern = [regex]::Escape($sceneSelector) + '\s*\{[^}]*--dream-scene-surface-strength:\s*' +
+      [regex]::Escape($sceneStrengthContracts[$sceneSelector]) + '\s*;'
+    if ($css -notmatch $scenePattern) {
+      throw "Windows adaptive CSS does not pair $sceneSelector with $($sceneStrengthContracts[$sceneSelector])."
+    }
   }
   $traySource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'scripts\tray-dream-skin.ps1')
   foreach ($requiredTrayAction in @('System.Windows.Forms.NotifyIcon', '暂停皮肤', '更换背景图', '已保存主题', '完全恢复 Codex')) {
