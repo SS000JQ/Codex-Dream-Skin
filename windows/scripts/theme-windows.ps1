@@ -133,6 +133,25 @@ function Test-DreamSkinThemePathWithin {
   }
 }
 
+function Resolve-DreamSkinThemeImage {
+  param(
+    [Parameter(Mandatory = $true)][string]$ThemeDirectory,
+    [Parameter(Mandatory = $true)][string]$RelativePath,
+    [switch]$SkipImageMetadata
+  )
+  if ([System.IO.Path]::IsPathRooted($RelativePath)) {
+    throw 'Theme image path must be relative.'
+  }
+  $directory = [System.IO.Path]::GetFullPath($ThemeDirectory)
+  $imagePath = [System.IO.Path]::GetFullPath((Join-Path $directory $RelativePath))
+  if (-not (Test-DreamSkinThemePathWithin -Path $imagePath -Root $directory) -or
+    -not (Test-Path -LiteralPath $imagePath -PathType Leaf)) {
+    throw 'Theme image must remain inside its theme directory and exist.'
+  }
+  Assert-DreamSkinImageFile -Path $imagePath -SkipImageMetadata:$SkipImageMetadata
+  return $imagePath
+}
+
 function Read-DreamSkinTheme {
   param(
     [Parameter(Mandatory = $true)][string]$ThemeDirectory,
@@ -153,18 +172,23 @@ function Read-DreamSkinTheme {
   if ($null -eq $theme -or $theme -is [string] -or $theme -is [array] -or -not $theme.image) {
     throw "Theme metadata must be an object with a relative image path: $themePath"
   }
-  $image = "$($theme.image)"
-  if ([System.IO.Path]::IsPathRooted($image)) { throw 'Theme image path must be relative.' }
-  $imagePath = [System.IO.Path]::GetFullPath((Join-Path $directory $image))
-  if (-not (Test-DreamSkinThemePathWithin -Path $imagePath -Root $directory) -or
-    -not (Test-Path -LiteralPath $imagePath -PathType Leaf)) {
-    throw 'Theme image must remain inside its theme directory and exist.'
+  $imagePath = Resolve-DreamSkinThemeImage -ThemeDirectory $directory `
+    -RelativePath "$($theme.image)" -SkipImageMetadata:$SkipImageMetadata
+  $imagePaths = [ordered]@{ background = $imagePath }
+  if ($null -ne $theme.art) {
+    foreach ($artName in @('homeLight', 'homeDark', 'taskAmbient')) {
+      $artProperty = $theme.art.PSObject.Properties[$artName]
+      if ($null -ne $artProperty -and $null -ne $artProperty.Value) {
+        $imagePaths[$artName] = Resolve-DreamSkinThemeImage -ThemeDirectory $directory `
+          -RelativePath "$($artProperty.Value)" -SkipImageMetadata:$SkipImageMetadata
+      }
+    }
   }
-  Assert-DreamSkinImageFile -Path $imagePath -SkipImageMetadata:$SkipImageMetadata
   return [pscustomobject]@{
     Directory = $directory
     ThemePath = $themePath
     ImagePath = $imagePath
+    ImagePaths = [pscustomobject]$imagePaths
     Theme = $theme
   }
 }

@@ -345,6 +345,52 @@ try {
     [System.IO.Path]::GetExtension($initialTheme.ImagePath) -cne '.jpg') {
     throw 'Default Windows theme did not seed the Arina Hashimoto wallpaper contract.'
   }
+  $adaptiveTheme = Join-Path $temporaryRoot 'adaptive-theme'
+  New-Item -ItemType Directory -Path $adaptiveTheme | Out-Null
+  foreach ($adaptiveImage in @('home-light.jpg', 'home-dark.jpg', 'task-ambient.jpg')) {
+    Copy-Item -LiteralPath (Join-Path $Root 'assets\dream-reference.jpg') `
+      -Destination (Join-Path $adaptiveTheme $adaptiveImage)
+  }
+  Write-DreamSkinUtf8FileAtomically -Path (Join-Path $adaptiveTheme 'theme.json') -Content @'
+{
+  "image": "task-ambient.jpg",
+  "art": {
+    "homeLight": "home-light.jpg",
+    "homeDark": "home-dark.jpg",
+    "taskAmbient": "task-ambient.jpg"
+  }
+}
+'@
+  $adaptiveThemeData = Read-DreamSkinTheme -ThemeDirectory $adaptiveTheme -SkipImageMetadata
+  if ($adaptiveThemeData.ImagePath -cne (Join-Path $adaptiveTheme 'task-ambient.jpg') -or
+    $adaptiveThemeData.ImagePaths.background -cne $adaptiveThemeData.ImagePath -or
+    $adaptiveThemeData.ImagePaths.homeLight -cne (Join-Path $adaptiveTheme 'home-light.jpg') -or
+    $adaptiveThemeData.ImagePaths.homeDark -cne (Join-Path $adaptiveTheme 'home-dark.jpg') -or
+    $adaptiveThemeData.ImagePaths.taskAmbient -cne (Join-Path $adaptiveTheme 'task-ambient.jpg')) {
+    throw 'Adaptive theme artwork paths were not resolved alongside the legacy image path.'
+  }
+  $adaptiveOutsideImage = Join-Path $temporaryRoot 'adaptive-outside.jpg'
+  Copy-Item -LiteralPath (Join-Path $Root 'assets\dream-reference.jpg') -Destination $adaptiveOutsideImage
+  foreach ($unsafeHomeLight in @('..\adaptive-outside.jpg', $adaptiveOutsideImage, 'missing.png')) {
+    $unsafeAdaptiveTheme = [ordered]@{
+      image = 'task-ambient.jpg'
+      art = [ordered]@{
+        homeLight = $unsafeHomeLight
+        homeDark = 'home-dark.jpg'
+        taskAmbient = 'task-ambient.jpg'
+      }
+    }
+    Remove-Item -LiteralPath (Join-Path $adaptiveTheme 'theme.json') -Force
+    Write-DreamSkinUtf8FileAtomically -Path (Join-Path $adaptiveTheme 'theme.json') `
+      -Content (($unsafeAdaptiveTheme | ConvertTo-Json -Depth 4) + "`r`n")
+    $unsafeArtworkRejected = $false
+    try {
+      $null = Read-DreamSkinTheme -ThemeDirectory $adaptiveTheme -SkipImageMetadata
+    } catch { $unsafeArtworkRejected = $true }
+    if (-not $unsafeArtworkRejected) {
+      throw "Unsafe adaptive artwork path was accepted: $unsafeHomeLight"
+    }
+  }
   $preseededThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
   if ($preseededThemes.Count -ne 1 -or
     $preseededThemes[0].Id -cne 'preset-romantic-rose' -or
