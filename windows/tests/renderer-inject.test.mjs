@@ -290,6 +290,7 @@ vm.runInNewContext(adaptivePayload, adaptive.context);
 const adaptiveState = adaptive.context.window.__CODEX_DREAM_SKIN_STATE__;
 assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-2")');
 assert.equal(adaptive.rootClasses.has("dream-scene-home-light"), true);
+assert.equal(adaptive.rootClasses.has("dream-art-adaptive-scenes"), true);
 assert.equal(adaptive.objectUrlCount, 4);
 assert.deepEqual(adaptive.createdBlobs.map((blob) => blob.type), [
   "image/png", "image/webp", "image/jpeg", "image/png",
@@ -314,6 +315,8 @@ assert.equal(adaptive.nodes.get("codex-dream-skin-chrome"), adaptiveChrome);
 adaptive.setShellPresent(false);
 adaptiveState.ensure();
 assert.equal(adaptive.rootStyles.has("--dream-art"), false);
+assert.equal(adaptive.rootClasses.has("dream-art-adaptive-scenes"), false,
+  "Auxiliary-shell cleanup must remove the adaptive scene capability.");
 adaptive.setShellPresent(true);
 adaptiveState.ensure();
 assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-4")',
@@ -326,6 +329,8 @@ vm.runInNewContext(buildPayload({ appearance: "auto" }, {
 }), fallback.context);
 assert.equal(fallback.rootStyles.get("--dream-art"), 'url("blob:fixture-1")');
 assert.equal(fallback.rootClasses.has("dream-scene-home-dark"), true);
+assert.equal(fallback.rootClasses.has("dream-art-adaptive-scenes"), false,
+  "An unconfigured partial asset map must retain legacy surface behavior.");
 
 const deduplicated = createFixture({ shellPresent: true });
 vm.runInNewContext(buildPayload({}, {

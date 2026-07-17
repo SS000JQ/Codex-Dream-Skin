@@ -29,15 +29,15 @@
   --dream-scene-surface-strength: 100%;
 }
 
-:root.codex-dream-skin.dream-scene-home-light {
+:root.codex-dream-skin.dream-art-adaptive-scenes.dream-scene-home-light {
   --dream-scene-surface-strength: 72%;
 }
 
-:root.codex-dream-skin.dream-scene-home-dark {
+:root.codex-dream-skin.dream-art-adaptive-scenes.dream-scene-home-dark {
   --dream-scene-surface-strength: 78%;
 }
 
-:root.codex-dream-skin.dream-scene-task {
+:root.codex-dream-skin.dream-art-adaptive-scenes.dream-scene-task {
   --dream-scene-surface-strength: 91%;
 }
 
@@ -112,7 +112,7 @@ html.codex-dream-skin main.main-surface {
   isolation: isolate;
   overflow: hidden !important;
   color: var(--dream-text) !important;
-  background: color-mix(in oklab, var(--dream-surface) var(--dream-scene-surface-strength), transparent) !important;
+  background: var(--dream-surface) !important;
   border-color: var(--dream-line-soft) !important;
   box-shadow: inset 0 1px color-mix(in oklab, var(--dream-surface-raised) 72%, transparent) !important;
 }
@@ -141,6 +141,14 @@ html.codex-dream-skin .dream-task {
   position: relative;
   isolation: isolate;
   min-height: 100%;
+  background: var(--dream-surface) !important;
+}
+
+html.codex-dream-skin.dream-art-adaptive-scenes .dream-task {
+  background: color-mix(in oklab, var(--dream-surface) var(--dream-scene-surface-strength), transparent) !important;
+}
+
+html.codex-dream-skin.dream-art-adaptive-scenes main.main-surface {
   background: color-mix(in oklab, var(--dream-surface) var(--dream-scene-surface-strength), transparent) !important;
 }
 
@@ -431,9 +439,9 @@ html.codex-dream-skin.dream-art-wide:is(.dream-task-ambient, .dream-task-banner)
 html.codex-dream-skin.dream-art-wide main.main-surface.dream-home-shell,
 html.codex-dream-skin.dream-art-wide:is(.dream-task-ambient, .dream-task-banner) main.main-surface:not(.dream-home-shell) {
   background: linear-gradient(90deg,
-    var(--dream-immersive-edge),
-    var(--dream-immersive-mid) 64%,
-    var(--dream-immersive-far)) !important;
+    color-mix(in oklab, var(--dream-immersive-edge) var(--dream-scene-surface-strength), transparent),
+    color-mix(in oklab, var(--dream-immersive-mid) var(--dream-scene-surface-strength), transparent) 64%,
+    color-mix(in oklab, var(--dream-immersive-far) var(--dream-scene-surface-strength), transparent)) !important;
   border: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -441,13 +449,13 @@ html.codex-dream-skin.dream-art-wide:is(.dream-task-ambient, .dream-task-banner)
 
 html.codex-dream-skin.dream-art-wide:is(.dream-task-ambient, .dream-task-banner) main.main-surface:not(.dream-home-shell) {
   background: linear-gradient(90deg,
-    var(--dream-task-immersive-edge),
-    var(--dream-task-immersive-mid) 64%,
-    var(--dream-task-immersive-far)) !important;
+    color-mix(in oklab, var(--dream-task-immersive-edge) var(--dream-scene-surface-strength), transparent),
+    color-mix(in oklab, var(--dream-task-immersive-mid) var(--dream-scene-surface-strength), transparent) 64%,
+    color-mix(in oklab, var(--dream-task-immersive-far) var(--dream-scene-surface-strength), transparent)) !important;
 }
 
 html.codex-dream-skin.dream-art-wide:is(.dream-task-ambient, .dream-task-banner) .dream-task {
-  background: transparent !important;
+  background: color-mix(in oklab, var(--dream-surface) calc(100% - var(--dream-scene-surface-strength)), transparent) !important;
 }
 
 html.codex-dream-skin.dream-art-wide:is(.dream-task-ambient, .dream-task-banner) .dream-task::before {

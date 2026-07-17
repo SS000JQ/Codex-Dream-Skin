@@ -18,6 +18,7 @@
     "dream-task-ambient",
     "dream-task-banner",
     "dream-task-off",
+    "dream-art-adaptive-scenes",
     "dream-scene-home-light",
     "dream-scene-home-dark",
     "dream-scene-task",
@@ -85,6 +86,8 @@
       focusY: hasNumber(art.focusY) ? clamp(art.focusY) : null,
       accent: safeAccent,
       initialAspect: Number.isFinite(metadataRatio) && metadataRatio > 0 ? metadataRatio : null,
+      adaptiveArtKeys: ["homeLight", "homeDark", "taskAmbient"]
+        .filter((key) => typeof art[key] === "string" && art[key].trim() !== ""),
     };
   };
 
@@ -121,6 +124,7 @@
   }
   const artUrl = artUrls.background || Object.values(artUrls)[0] || null;
   const config = normalizeConfig(rawConfig);
+  const hasAdaptiveScenes = config.adaptiveArtKeys.some((key) => Boolean(artUrls[key]));
   let profile = {
     ...defaultProfile,
     aspect: config.initialAspect ?? defaultProfile.aspect,
@@ -336,6 +340,7 @@
     root.classList.toggle("dream-theme-dark", appearance === "dark");
     root.classList.toggle("dream-art-wide", profile.aspect >= 1.75);
     root.classList.toggle("dream-art-standard", profile.aspect < 1.75);
+    root.classList.toggle("dream-art-adaptive-scenes", hasAdaptiveScenes);
     for (const value of ["left", "center", "right"]) {
       root.classList.toggle(`dream-focus-${value}`, focus === value);
     }
