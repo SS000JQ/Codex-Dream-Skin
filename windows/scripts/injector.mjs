@@ -360,6 +360,8 @@ async function loadTheme(themeDir) {
   const art = raw.art && typeof raw.art === "object" && !Array.isArray(raw.art) ? raw.art : {};
   const palette = raw.palette && typeof raw.palette === "object" && !Array.isArray(raw.palette)
     ? raw.palette : {};
+  const colors = raw.colors && typeof raw.colors === "object" && !Array.isArray(raw.colors)
+    ? raw.colors : {};
   const theme = {
     id: normalizedText(raw.id, "id", "custom", 80),
     name: normalizedText(raw.name, "name", "Codex Dream Skin", 120),
@@ -373,6 +375,16 @@ async function loadTheme(themeDir) {
     },
     palette: {},
   };
+  const supportedColorPattern = /^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i;
+  const normalizedColors = {};
+  for (const key of ["accent", "secondary", "darkSurface", "lightSurface", "highlight", "spark"]) {
+    if (colors[key] === null || colors[key] === undefined || colors[key] === "") continue;
+    if (typeof colors[key] !== "string" || !supportedColorPattern.test(colors[key].trim())) {
+      throw new Error(`colors.${key} is not a supported CSS color`);
+    }
+    normalizedColors[key] = colors[key].trim();
+  }
+  if (Object.keys(normalizedColors).length) theme.colors = normalizedColors;
   const assetRequests = {
     background: [raw.image, "image"],
     homeDark: [art.homeDark, "art.homeDark"],
@@ -393,7 +405,7 @@ async function loadTheme(themeDir) {
   }
   if (typeof palette.accent === "string" && palette.accent.trim()) {
     const accent = palette.accent.trim();
-    if (!/^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i.test(accent)) {
+    if (!supportedColorPattern.test(accent)) {
       throw new Error("palette.accent is not a supported CSS color");
     }
     theme.palette.accent = accent;
@@ -1035,6 +1047,10 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
       currentSourceStamp,
       art: loaded.theme.art,
       artMetadata: loaded.theme.artMetadata ?? null,
+      colors: loaded.theme.colors,
+      payloadHasNormalizedColors: loaded.theme.colors
+        ? loaded.payload.includes(JSON.stringify(loaded.theme.colors).slice(1, -1))
+        : false,
     }));
   } else if (options.mode === "watch") await runWatch(options);
   else await runOneShot(options);

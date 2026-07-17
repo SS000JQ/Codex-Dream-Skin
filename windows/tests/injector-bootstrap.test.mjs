@@ -10,8 +10,14 @@ import { earlyPayloadFor } from "../scripts/injector.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const injectorPath = path.resolve(here, "../scripts/injector.mjs");
 const source = await fs.readFile(injectorPath, "utf8");
+const iceSeaManifest = JSON.parse(await fs.readFile(
+  path.resolve(here, "../presets/preset-ice-sea-starlight/theme.json"), "utf8"));
+assert.deepEqual(iceSeaManifest.colors, {
+  accent: "#20CFC3", secondary: "#49AEE8", darkSurface: "#071A35",
+  lightSurface: "#EAF8FA", highlight: "#9EF27A", spark: "#F06EB8",
+});
 
-async function checkThemePayload(art = {}, mutate = null) {
+async function checkThemePayload(art = {}, mutate = null, themeExtras = {}) {
   const themeDir = await fs.mkdtemp(path.join(os.tmpdir(), "dream-skin-assets-"));
   const imageSource = path.resolve(here, "../assets/dream-reference.jpg");
   const assets = {
@@ -25,6 +31,7 @@ async function checkThemePayload(art = {}, mutate = null) {
     id: "asset-map-fixture",
     image: assets.background,
     art,
+    ...themeExtras,
   }), "utf8");
   try {
     const check = () => {
@@ -55,6 +62,26 @@ assert.deepEqual(adaptivePayload.assetKeys, ["background", "homeDark", "homeLigh
   "Adaptive theme asset keys must be complete and deterministic.");
 assert.equal(legacyPayload.artPayloadKind, "string");
 assert.equal(adaptivePayload.artPayloadKind, "map");
+
+const colorContract = {
+  accent: "#20CFC3",
+  secondary: "#49AEE8",
+  darkSurface: "#071A35",
+  lightSurface: "#EAF8FA",
+  highlight: "#9EF27A",
+  spark: "#F06EB8",
+};
+const coloredPayload = await checkThemePayload({}, null, {
+  colors: { ...colorContract, unknown: "#ffffff" },
+  palette: { accent: "#ffffff" },
+});
+assert.deepEqual(coloredPayload.colors, colorContract);
+assert.equal(coloredPayload.payloadHasNormalizedColors, true,
+  "Normalized colors must be embedded in the renderer payload with colors.accent precedence.");
+
+await assert.rejects(() => checkThemePayload({}, null, {
+  colors: { secondary: "red; background:url(https://unsafe.invalid)" },
+}), /colors\.secondary is not a supported CSS color/);
 
 const [beforeOptionalChange, afterOptionalChange] = await checkThemePayload({ homeDark: "dark.jpg" },
   async (themeDir) => {

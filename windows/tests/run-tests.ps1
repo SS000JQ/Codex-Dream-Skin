@@ -353,6 +353,7 @@ try {
     throw 'Ice Sea Starlight was not seeded exactly once alongside the existing preset.'
   }
   $iceSeaPackage = Read-DreamSkinTheme -ThemeDirectory $iceSeaPreset[0].Path
+  $iceSeaManifest = Read-DreamSkinUtf8File -Path (Join-Path $iceSeaPreset[0].Path 'theme.json') | ConvertFrom-Json
   if ($iceSeaPackage.Theme.appearance -cne 'auto' -or
     $iceSeaPackage.Theme.image -cne 'task-ambient.png' -or
     $iceSeaPackage.Theme.art.homeLight -cne 'home-light.png' -or
@@ -362,7 +363,12 @@ try {
     $iceSeaPackage.Theme.art.focusY -ne 0.44 -or
     $iceSeaPackage.Theme.art.safeArea -cne 'left' -or
     $iceSeaPackage.Theme.art.taskMode -cne 'ambient' -or
-    $iceSeaPackage.Theme.palette.accent -cne '#20CFC3' -or
+    $iceSeaManifest.colors.accent -cne '#20CFC3' -or
+    $iceSeaManifest.colors.secondary -cne '#49AEE8' -or
+    $iceSeaManifest.colors.darkSurface -cne '#071A35' -or
+    $iceSeaManifest.colors.lightSurface -cne '#EAF8FA' -or
+    $iceSeaManifest.colors.highlight -cne '#9EF27A' -or
+    $iceSeaManifest.colors.spark -cne '#F06EB8' -or
     $iceSeaPackage.ImagePaths.background -cne (Join-Path $iceSeaPreset[0].Path 'task-ambient.png') -or
     $iceSeaPackage.ImagePaths.homeLight -cne (Join-Path $iceSeaPreset[0].Path 'home-light.png') -or
     $iceSeaPackage.ImagePaths.homeDark -cne (Join-Path $iceSeaPreset[0].Path 'home-dark.png') -or
@@ -593,6 +599,11 @@ try {
     '.dream-scene-home-dark',
     '.dream-scene-task',
     '--dream-scene-surface-strength',
+    '--dream-secondary',
+    '--dream-dark-surface',
+    '--dream-light-surface',
+    '--dream-highlight',
+    '--dream-spark',
     '.dream-art-has-home-light.dream-scene-home-light',
     '.dream-art-has-home-dark.dream-scene-home-dark',
     '.dream-art-has-task-ambient.dream-scene-task',

@@ -4,7 +4,8 @@
   --dream-accent-ink: oklch(0.98 0.006 20);
   --dream-art-position: 72% 45%;
   --dream-canvas: color-mix(in oklab, oklch(0.975 0.006 35) 96%, var(--dream-accent));
-  --dream-surface: color-mix(in oklab, oklch(0.988 0.004 35) 97%, var(--dream-accent));
+  --dream-light-surface-base: color-mix(in oklab, oklch(0.988 0.004 35) 97%, var(--dream-accent));
+  --dream-surface: var(--dream-light-surface-base);
   --dream-surface-raised: color-mix(in oklab, oklch(0.995 0.003 35) 98%, var(--dream-accent));
   --dream-sidebar: color-mix(in oklab, oklch(0.965 0.006 35) 94%, var(--dream-accent));
   --dream-text: oklch(0.25 0.018 30);
@@ -44,7 +45,8 @@
 :root.codex-dream-skin.dream-theme-dark {
   color-scheme: dark;
   --dream-canvas: color-mix(in oklab, oklch(0.16 0.012 245) 96%, var(--dream-accent));
-  --dream-surface: color-mix(in oklab, oklch(0.19 0.012 245) 95%, var(--dream-accent));
+  --dream-dark-surface-base: color-mix(in oklab, oklch(0.19 0.012 245) 95%, var(--dream-accent));
+  --dream-surface: var(--dream-dark-surface-base);
   --dream-surface-raised: color-mix(in oklab, oklch(0.23 0.012 245) 95%, var(--dream-accent));
   --dream-sidebar: color-mix(in oklab, oklch(0.145 0.014 245) 94%, var(--dream-accent));
   --dream-text: oklch(0.93 0.008 245);
@@ -142,6 +144,25 @@ html.codex-dream-skin .dream-task {
   isolation: isolate;
   min-height: 100%;
   background: var(--dream-surface) !important;
+}
+
+:root.codex-dream-skin.dream-art-has-home-light.dream-scene-home-light,
+:root.codex-dream-skin.dream-theme-light.dream-art-has-task-ambient.dream-scene-task {
+  --dream-surface: var(--dream-light-surface, var(--dream-light-surface-base));
+}
+
+:root.codex-dream-skin.dream-art-has-home-dark.dream-scene-home-dark,
+:root.codex-dream-skin.dream-theme-dark.dream-art-has-task-ambient.dream-scene-task {
+  --dream-surface: var(--dream-dark-surface, var(--dream-dark-surface-base));
+}
+
+:root.codex-dream-skin:is(
+  .dream-art-has-home-light.dream-scene-home-light,
+  .dream-art-has-home-dark.dream-scene-home-dark,
+  .dream-art-has-task-ambient.dream-scene-task) {
+  --dream-accent-soft: color-mix(in oklab, var(--dream-secondary, var(--dream-accent)) 10%, var(--dream-surface));
+  --dream-line-soft: color-mix(in oklab, transparent 88%, var(--dream-highlight, var(--dream-accent)));
+  --dream-shadow: 0 16px 42px color-mix(in oklab, var(--dream-spark, var(--dream-accent)) 5%, transparent);
 }
 
 html.codex-dream-skin:is(

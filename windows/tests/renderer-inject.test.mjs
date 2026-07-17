@@ -279,6 +279,11 @@ const adaptiveAssets = {
 const adaptive = createFixture({ shellPresent: true, homePresent: true, shellAppearance: "light" });
 const adaptivePayload = buildPayload({
   appearance: "auto",
+  palette: { accent: "#ffffff" },
+  colors: {
+    accent: "#20CFC3", secondary: "#49AEE8", darkSurface: "#071A35",
+    lightSurface: "#EAF8FA", highlight: "#9EF27A", spark: "#F06EB8",
+  },
   art: {
     background: "background.png",
     homeLight: "home-light.webp",
@@ -293,6 +298,12 @@ assert.equal(adaptive.rootClasses.has("dream-scene-home-light"), true);
 assert.equal(adaptive.rootClasses.has("dream-art-has-home-light"), true);
 assert.equal(adaptive.rootClasses.has("dream-art-has-home-dark"), true);
 assert.equal(adaptive.rootClasses.has("dream-art-has-task-ambient"), true);
+assert.equal(adaptive.rootStyles.get("--dream-accent"), "#20CFC3");
+assert.equal(adaptive.rootStyles.get("--dream-secondary"), "#49AEE8");
+assert.equal(adaptive.rootStyles.get("--dream-dark-surface"), "#071A35");
+assert.equal(adaptive.rootStyles.get("--dream-light-surface"), "#EAF8FA");
+assert.equal(adaptive.rootStyles.get("--dream-highlight"), "#9EF27A");
+assert.equal(adaptive.rootStyles.get("--dream-spark"), "#F06EB8");
 assert.equal(adaptive.objectUrlCount, 4);
 assert.deepEqual(adaptive.createdBlobs.map((blob) => blob.type), [
   "image/png", "image/webp", "image/jpeg", "image/png",
@@ -319,6 +330,7 @@ adaptiveState.ensure();
 assert.equal(adaptive.rootStyles.has("--dream-art"), false);
 assert.equal(adaptive.rootClasses.has("dream-art-has-home-light"), false,
   "Auxiliary-shell cleanup must remove per-scene artwork capabilities.");
+assert.equal(adaptive.rootStyles.has("--dream-secondary"), false);
 adaptive.setShellPresent(true);
 adaptiveState.ensure();
 assert.equal(adaptive.rootStyles.get("--dream-art"), 'url("blob:fixture-4")',
@@ -333,6 +345,8 @@ assert.equal(fallback.rootStyles.get("--dream-art"), 'url("blob:fixture-1")');
 assert.equal(fallback.rootClasses.has("dream-scene-home-dark"), true);
 assert.equal(fallback.rootClasses.has("dream-art-has-home-light"), false,
   "An unconfigured partial asset map must retain legacy surface behavior.");
+assert.equal(generatedLegacyFixture.rootStyles.has("--dream-secondary"), false,
+  "Legacy themes must not receive optional Ice Sea color variables.");
 
 const configuredPartial = createFixture({ shellPresent: true, homePresent: true, shellAppearance: "light" });
 const configuredPartialPayload = buildPayload({

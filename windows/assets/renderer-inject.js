@@ -33,6 +33,11 @@
     "--dream-accent",
     "--dream-accent-ink",
     "--dream-image-luma",
+    "--dream-secondary",
+    "--dream-dark-surface",
+    "--dream-light-surface",
+    "--dream-highlight",
+    "--dream-spark",
   ];
   const HOME_UTILITY_CLASS = "dream-home-utility";
   const installToken = {};
@@ -67,9 +72,14 @@
     const requestedAccent = typeof config?.palette?.accent === "string"
       ? config.palette.accent.trim()
       : "";
-    const safeAccent = /^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i.test(requestedAccent)
-      ? requestedAccent
-      : null;
+    const colorPattern = /^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i;
+    const rawColors = config.colors && typeof config.colors === "object" ? config.colors : {};
+    const colors = {};
+    for (const key of ["accent", "secondary", "darkSurface", "lightSurface", "highlight", "spark"]) {
+      const candidate = typeof rawColors[key] === "string" ? rawColors[key].trim() : "";
+      if (colorPattern.test(candidate)) colors[key] = candidate;
+    }
+    const safeAccent = colors.accent || (colorPattern.test(requestedAccent) ? requestedAccent : null);
     const appearance = ["auto", "light", "dark"].includes(config.appearance)
       ? config.appearance
       : "auto";
@@ -87,6 +97,7 @@
       focusX: hasNumber(art.focusX) ? clamp(art.focusX) : null,
       focusY: hasNumber(art.focusY) ? clamp(art.focusY) : null,
       accent: safeAccent,
+      colors,
       initialAspect: Number.isFinite(metadataRatio) && metadataRatio > 0 ? metadataRatio : null,
       adaptiveArtKeys: ["homeLight", "homeDark", "taskAmbient"]
         .filter((key) => typeof art[key] === "string" && art[key].trim() !== ""),
@@ -374,6 +385,17 @@
     root.style.setProperty("--dream-focus-x", String(focusX));
     root.style.setProperty("--dream-focus-y", String(focusY));
     root.style.setProperty("--dream-accent", accent);
+    const colorProperties = {
+      secondary: "--dream-secondary",
+      darkSurface: "--dream-dark-surface",
+      lightSurface: "--dream-light-surface",
+      highlight: "--dream-highlight",
+      spark: "--dream-spark",
+    };
+    for (const [key, property] of Object.entries(colorProperties)) {
+      if (config.colors[key]) root.style.setProperty(property, config.colors[key]);
+      else root.style.removeProperty(property);
+    }
     root.style.setProperty("--dream-accent-ink", accentInk);
     root.style.setProperty("--dream-image-luma", profile.luma.toFixed(3));
   };

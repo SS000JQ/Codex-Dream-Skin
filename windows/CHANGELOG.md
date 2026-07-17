@@ -1,6 +1,6 @@
 # Windows Changelog
 
-- Added the bundled Ice Sea Starlight preset with separate light-home, dark-home, and task artwork. Native content surfaces now adapt their veil strength to each scene while legacy and custom themes keep the previous default strength.
+- Added the bundled Ice Sea Starlight preset with separate light-home, dark-home, and task artwork plus its cyan, blue, navy, ice, lime, and pink color contract. Native content surfaces now adapt their palette and veil strength per available scene while legacy and custom themes keep their previous defaults.
 
 ## 1.2.0 — 2026-07-17
 
