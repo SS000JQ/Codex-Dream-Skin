@@ -348,7 +348,8 @@ try {
   $initialSavedThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
   $iceSeaPreset = @($initialSavedThemes | Where-Object { $_.Id -ceq 'ice-sea-starlight' })
   $twilightPreset = @($initialSavedThemes | Where-Object { $_.Id -ceq 'twilight-floral-traces' })
-  if ($initialSavedThemes.Count -ne 3 -or $iceSeaPreset.Count -ne 1 -or
+  $clearwindPreset = @($initialSavedThemes | Where-Object { $_.Id -ceq 'clearwind-flower-song' })
+  if ($initialSavedThemes.Count -ne 4 -or $iceSeaPreset.Count -ne 1 -or
     $iceSeaPreset[0].Name -cne '冰海星辉' -or
     (Split-Path -Leaf $iceSeaPreset[0].Path) -cne 'ice-sea-starlight') {
     throw 'Ice Sea Starlight was not seeded exactly once alongside the existing preset.'
@@ -357,6 +358,11 @@ try {
     $twilightPreset[0].Name -cne '暮光花迹' -or
     (Split-Path -Leaf $twilightPreset[0].Path) -cne 'twilight-floral-traces') {
     throw 'Twilight Floral Traces was not seeded exactly once alongside the existing presets.'
+  }
+  if ($clearwindPreset.Count -ne 1 -or
+    $clearwindPreset[0].Name -cne '晴风花语' -or
+    (Split-Path -Leaf $clearwindPreset[0].Path) -cne 'clearwind-flower-song') {
+    throw 'Clearwind Flower Song was not seeded exactly once alongside the existing presets.'
   }
   $iceSeaPackage = Read-DreamSkinTheme -ThemeDirectory $iceSeaPreset[0].Path
   $iceSeaManifest = Read-DreamSkinUtf8File -Path (Join-Path $iceSeaPreset[0].Path 'theme.json') | ConvertFrom-Json
@@ -403,6 +409,29 @@ try {
     $twilightPackage.ImagePaths.homeDark -cne (Join-Path $twilightPreset[0].Path 'home-dark.png') -or
     $twilightPackage.ImagePaths.taskAmbient -cne (Join-Path $twilightPreset[0].Path 'task-ambient.png')) {
     throw 'Twilight Floral Traces adaptive artwork paths were not seeded correctly.'
+  }
+  $clearwindPackage = Read-DreamSkinTheme -ThemeDirectory $clearwindPreset[0].Path
+  $clearwindManifest = Read-DreamSkinUtf8File -Path (Join-Path $clearwindPreset[0].Path 'theme.json') | ConvertFrom-Json
+  if ($clearwindPackage.Theme.appearance -cne 'auto' -or
+    $clearwindPackage.Theme.image -cne 'task-ambient.png' -or
+    $clearwindPackage.Theme.art.homeLight -cne 'home-light.png' -or
+    $clearwindPackage.Theme.art.homeDark -cne 'home-dark.png' -or
+    $clearwindPackage.Theme.art.taskAmbient -cne 'task-ambient.png' -or
+    $clearwindPackage.Theme.art.focusX -ne 0.78 -or
+    $clearwindPackage.Theme.art.focusY -ne 0.36 -or
+    $clearwindPackage.Theme.art.safeArea -cne 'left' -or
+    $clearwindPackage.Theme.art.taskMode -cne 'ambient' -or
+    $clearwindManifest.colors.accent -cne '#36B9D4' -or
+    $clearwindManifest.colors.secondary -cne '#8D7BE8' -or
+    $clearwindManifest.colors.darkSurface -cne '#101A38' -or
+    $clearwindManifest.colors.lightSurface -cne '#F3FAFC' -or
+    $clearwindManifest.colors.highlight -cne '#F2C94C' -or
+    $clearwindManifest.colors.spark -cne '#F4A7D3' -or
+    $clearwindPackage.ImagePaths.background -cne (Join-Path $clearwindPreset[0].Path 'task-ambient.png') -or
+    $clearwindPackage.ImagePaths.homeLight -cne (Join-Path $clearwindPreset[0].Path 'home-light.png') -or
+    $clearwindPackage.ImagePaths.homeDark -cne (Join-Path $clearwindPreset[0].Path 'home-dark.png') -or
+    $clearwindPackage.ImagePaths.taskAmbient -cne (Join-Path $clearwindPreset[0].Path 'task-ambient.png')) {
+    throw 'Clearwind Flower Song adaptive artwork paths were not seeded correctly.'
   }
   $adaptiveTheme = Join-Path $temporaryRoot 'adaptive-theme'
   New-Item -ItemType Directory -Path $adaptiveTheme | Out-Null
@@ -526,7 +555,7 @@ try {
   }
   $preseededThemes = @(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)
   $preseededPreset = @($preseededThemes | Where-Object { $_.Id -ceq 'preset-romantic-rose' })
-  if ($preseededThemes.Count -ne 4 -or
+  if ($preseededThemes.Count -ne 5 -or
     $preseededPreset.Count -ne 1 -or
     $preseededPreset[0].Name -cne '桥本有菜') {
     throw 'Arina Hashimoto was not preseeded in the Windows saved-theme menu.'
@@ -546,13 +575,13 @@ try {
   $null = Initialize-DreamSkinThemeStore -SkillRoot $Root -StateRoot $themeStateRoot
   $idempotentTheme = Read-DreamSkinTheme -ThemeDirectory $themePaths.Active
   if ($idempotentTheme.Theme.id -cne 'custom' -or
-    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 4 -or
+    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 5 -or
     (Read-DreamSkinUtf8File -Path $iceSeaThemePath) -cne ($iceSeaThemeBefore + "`r`n")) {
     throw 'Theme-store initialization overwrote the active custom theme or duplicated its bundled preset.'
   }
   $savedTheme = Save-DreamSkinCurrentTheme -Name '已保存主题' -StateRoot $themeStateRoot
   if ($savedTheme.Theme.name -cne '已保存主题' -or
-    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 5) {
+    (@(Get-DreamSkinSavedThemes -StateRoot $themeStateRoot)).Count -ne 6) {
     throw 'Saved theme creation or discovery failed.'
   }
   $null = Use-DreamSkinSavedTheme -ThemeDirectory $savedTheme.Directory -StateRoot $themeStateRoot

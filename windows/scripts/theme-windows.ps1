@@ -273,6 +273,16 @@ function Initialize-DreamSkinThemeStore {
     $null = Copy-DreamSkinThemePackage -SourceDirectory $twilightSource `
       -DestinationDirectory $twilightDestination
   }
+  $clearwindSource = Join-Path $SkillRoot 'presets\preset-clearwind-flower-song'
+  $clearwindDestination = Join-Path $paths.Saved 'clearwind-flower-song'
+  $clearwindDestinationTheme = Join-Path $clearwindDestination 'theme.json'
+  $null = Read-DreamSkinTheme -ThemeDirectory $clearwindSource
+  Assert-DreamSkinNoReparseComponents -Path $clearwindDestination
+  Assert-DreamSkinNoReparseComponents -Path $clearwindDestinationTheme
+  if (-not (Test-Path -LiteralPath $clearwindDestinationTheme -PathType Leaf)) {
+    $null = Copy-DreamSkinThemePackage -SourceDirectory $clearwindSource `
+      -DestinationDirectory $clearwindDestination
+  }
   $null = Read-DreamSkinTheme -ThemeDirectory $paths.Active
   return $paths
 }
