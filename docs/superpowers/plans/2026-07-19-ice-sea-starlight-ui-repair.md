@@ -18,7 +18,7 @@
 
 ---
 
-### Task 1: Lock the Ice Sea CSS Repair Contract
+### Task 1: Lock and Repair Light-Mode Foreground Contrast
 
 **Files:**
 - Create: `windows/tests/ice-sea-ui-css.test.mjs`
@@ -26,7 +26,7 @@
 
 **Interfaces:**
 - Consumes: the stylesheet text at `windows/assets/dream-skin.css`.
-- Produces: a static regression test that later CSS tasks must satisfy.
+- Produces: a static regression test plus accessible scene-scoped light foreground values.
 
 - [ ] **Step 1: Write the failing contract test**
 
@@ -67,24 +67,7 @@ Run: `node --test windows/tests/ice-sea-ui-css.test.mjs`
 
 Expected: FAIL with `Missing Ice Sea UI repair contract: --dream-light-text: #10283a`.
 
-- [ ] **Step 3: Commit the failing test**
-
-```powershell
-git add windows/tests/ice-sea-ui-css.test.mjs
-git commit -m "test(windows): lock Ice Sea UI repair contract"
-```
-
-### Task 2: Repair Light-Mode Foreground Contrast
-
-**Files:**
-- Modify: `windows/assets/dream-skin.css:1-72`
-- Test: `windows/tests/ice-sea-ui-css.test.mjs`
-
-**Interfaces:**
-- Consumes: `.dream-theme-light`, `.dream-art-has-home-light`, and `.dream-art-has-task-ambient` classes emitted by the renderer.
-- Produces: `--dream-light-text`, `--dream-light-text-muted`, and scene-scoped `--dream-text`/`--dream-text-muted` values.
-
-- [ ] **Step 1: Add explicit accessible light foreground tokens**
+- [ ] **Step 3: Add explicit accessible light foreground tokens**
 
 Insert in `:root.codex-dream-skin` after the existing text variables:
 
@@ -112,26 +95,26 @@ html.codex-dream-skin.dream-theme-light:is(
 }
 ```
 
-- [ ] **Step 2: Run the focused test**
+- [ ] **Step 4: Run the focused test**
 
 Run: `node --test windows/tests/ice-sea-ui-css.test.mjs`
 
 Expected: still FAIL only for task strength and composer geometry assertions; light foreground assertions pass.
 
-- [ ] **Step 3: Run renderer regression tests**
+- [ ] **Step 5: Run renderer regression tests**
 
 Run: `node --test windows/tests/renderer-inject.test.mjs`
 
 Expected: PASS with `renderer applies adaptive theme metadata`.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 6: Commit the passing test and implementation**
 
 ```powershell
-git add windows/assets/dream-skin.css
+git add windows/tests/ice-sea-ui-css.test.mjs windows/assets/dream-skin.css
 git commit -m "fix(windows): restore Ice Sea light contrast"
 ```
 
-### Task 3: Repair Composer Geometry and Task Readability
+### Task 2: Repair Composer Geometry and Task Readability
 
 **Files:**
 - Modify: `windows/assets/dream-skin.css:30-42,530-561`
@@ -190,7 +173,7 @@ git add windows/assets/dream-skin.css
 git commit -m "fix(windows): align composer and quiet task artwork"
 ```
 
-### Task 4: Finalize Windows PowerShell 5.1 Compatibility Repair
+### Task 3: Finalize Windows PowerShell 5.1 Compatibility Repair
 
 **Files:**
 - Modify: `windows/scripts/config-utf8.ps1:91-121`
@@ -230,7 +213,7 @@ git add windows/scripts/config-utf8.ps1 windows/scripts/theme-windows.ps1 window
 git commit -m "fix(windows): support PowerShell 5.1 theme installation"
 ```
 
-### Task 5: Integrated Verification and Live Reapply
+### Task 4: Integrated Verification and Live Reapply
 
 **Files:**
 - Verify: `windows/assets/dream-skin.css`
