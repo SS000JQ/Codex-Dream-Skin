@@ -599,6 +599,7 @@ try {
     '.dream-scene-home-dark',
     '.dream-scene-task',
     '--dream-scene-surface-strength',
+    '--dream-task-surface-strength: 96%',
     '--dream-secondary',
     '--dream-dark-surface',
     '--dream-light-surface',
@@ -619,7 +620,7 @@ try {
   $sceneStrengthContracts = [ordered]@{
     ':root.codex-dream-skin.dream-art-has-home-light.dream-scene-home-light' = '72%'
     ':root.codex-dream-skin.dream-art-has-home-dark.dream-scene-home-dark' = '78%'
-    ':root.codex-dream-skin.dream-art-has-task-ambient.dream-scene-task' = '91%'
+    ':root.codex-dream-skin.dream-art-has-task-ambient.dream-scene-task' = 'var(--dream-task-surface-strength)'
   }
   foreach ($sceneSelector in $sceneStrengthContracts.Keys) {
     $scenePattern = [regex]::Escape($sceneSelector) + '\s*\{[^}]*--dream-scene-surface-strength:\s*' +

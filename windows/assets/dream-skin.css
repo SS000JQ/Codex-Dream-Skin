@@ -29,6 +29,7 @@
   --dream-task-immersive-edge: color-mix(in oklab, var(--dream-surface) 86%, transparent);
   --dream-task-immersive-mid: color-mix(in oklab, var(--dream-surface) 78%, transparent);
   --dream-task-immersive-far: color-mix(in oklab, var(--dream-surface) 66%, transparent);
+  --dream-task-surface-strength: 96%;
   --dream-scene-surface-strength: 100%;
 }
 
@@ -41,7 +42,7 @@
 }
 
 :root.codex-dream-skin.dream-art-has-task-ambient.dream-scene-task {
-  --dream-scene-surface-strength: 91%;
+  --dream-scene-surface-strength: var(--dream-task-surface-strength);
 }
 
 :root.codex-dream-skin.dream-theme-dark {
@@ -560,20 +561,22 @@ html.codex-dream-skin.dream-art-wide .composer-surface-chrome::before {
 
 /* Current Codex builds render the home project picker in a hashed utility bar.
    Merge it with the composer so the bottom control reads as one surface. */
-html.codex-dream-skin .dream-home-utility {
-  border: 1px solid var(--dream-line) !important;
-  border-bottom: 0 !important;
-  border-radius: 18px 18px 0 0 !important;
-  background: var(--dream-immersive-composer) !important;
+html.codex-dream-skin:is(
+  .dream-art-has-home-light.dream-scene-home-light,
+  .dream-art-has-home-dark.dream-scene-home-dark) .dream-home-utility {
+  margin-inline: 0 !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: color-mix(in oklab, var(--dream-immersive-composer) 88%, transparent) !important;
   box-shadow: none !important;
 }
 
-html.codex-dream-skin .dream-home:has(.dream-home-utility) .composer-surface-chrome {
-  border-radius: 0 0 18px 18px !important;
+html.codex-dream-skin:is(
+  .dream-art-has-home-light.dream-scene-home-light,
+  .dream-art-has-home-dark.dream-scene-home-dark) .dream-home:has(.dream-home-utility) .composer-surface-chrome {
+  border-radius: 18px !important;
   box-shadow: 0 10px 30px color-mix(in oklab, var(--dream-canvas) 20%, transparent),
-    inset 1px 0 var(--dream-immersive-line),
-    inset -1px 0 var(--dream-immersive-line),
-    inset 0 -1px var(--dream-immersive-line) !important;
+    inset 0 0 0 1px var(--dream-immersive-line) !important;
 }
 
 /* Plugins, scheduled tasks and search routes ship opaque sticky wrappers.
