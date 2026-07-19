@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "twilight-floral-traces",
+  "name": "暮光花迹",
+  "image": "task-ambient.png",
+  "appearance": "auto",
+  "art": {
+    "homeLight": "home-light.png",
+    "homeDark": "home-dark.png",
+    "taskAmbient": "task-ambient.png",
+    "focusX": 0.76,
+    "focusY": 0.44,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "colors": {
+    "accent": "#E48EC7",
+    "secondary": "#78AEEA",
+    "darkSurface": "#111A38",
+    "lightSurface": "#F4F1FA",
+    "highlight": "#F2C36B",
+    "spark": "#FFB7D9"
+  }
+}

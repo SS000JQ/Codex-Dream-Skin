@@ -12,7 +12,7 @@
 
 - Source image: `C:\Users\宋江齐\AppData\Local\Temp\codex-clipboard-b7eec896-8640-4b06-a734-8c1980e53657.png`.
 - Preserve the character's face, silver-white hair, pink eyes, black-white-blue clothing, neck accessory, bow, flowers, seated mood, and Japanese illustration style.
-- Remove the date, time, pink circular spectrum, every desktop widget, text, UI, border, logo, and watermark.
+- Remove the date, time, every desktop widget, text, UI, border, logo, and watermark. Preserve and reconstruct the pink-white segmented circular light track as a static decorative orbit around the character.
 - Produce pure 16:9 landscape wallpapers with the character in the right third and approximately 58% low-detail safe space on the left.
 - Keep the lower center free from bright meteors, dense petals, and high-contrast masonry.
 - Do not copy candidates into the repository, create a preset, install, or activate anything before user selection.
@@ -44,7 +44,7 @@ Primary request: Create a high-fidelity clean wallpaper edit of the supplied ill
 Input images: Image 1 is the edit target and identity/composition reference.
 Composition/framing: exact wide 16:9 landscape; place the character in the right third with her face near 78% width and 35% height; keep the left 58% as smooth low-detail blue-pink sky for dark interface text; keep lower center quiet for a composer; extend or reconstruct scenery naturally where overlays are removed.
 Lighting/mood: luminous but controlled blue-pink twilight with a soft warm-gold horizon; avoid white clipping.
-Constraints: remove the top-left date and time, the entire pink circular audio spectrum, all desktop widgets, all text, UI, logos, borders and watermarks. Preserve character identity and clothing. No new characters. No fake interface. No text.
+Constraints: remove the top-left date and time, all desktop widgets, all text, UI, logos, borders and watermarks. Preserve character identity, clothing, and the segmented pink-white circular light orbit. No new characters. No fake interface. No text.
 ```
 
 Expected: one UI-free light-home PNG with the character clearly retained on the right.
@@ -60,7 +60,7 @@ Primary request: Create a high-fidelity nightfall variation of the supplied illu
 Input images: Image 1 is the edit target and identity/composition reference.
 Composition/framing: exact wide 16:9; character in the right third, face near 78% width and 35% height; left 58% is low-detail deep navy and violet sky suitable for near-white text; lower center quiet for composer controls.
 Lighting/mood: serene blue-violet nightfall, character slightly more contrasted than the environment, no crushed blacks or neon bloom.
-Constraints: remove date, time, circular spectrum, widgets, text, UI, logos, borders and watermarks. Preserve identity, pose mood and clothing. No new characters. No fake interface. No text.
+Constraints: remove date, time, widgets, text, UI, logos, borders and watermarks. Preserve identity, pose mood, clothing, and the segmented pink-white circular light orbit. No new characters. No fake interface. No text.
 ```
 
 Expected: one UI-free dark-home PNG with readable dark safe space.
@@ -76,7 +76,7 @@ Primary request: Create a quieter high-fidelity variation of the supplied illust
 Input images: Image 1 is the edit target and identity/composition reference.
 Composition/framing: exact wide 16:9; character remains in the right third; left 58% and center are smooth low-detail sky; reduce meteors, petals, vines and masonry texture; lower center remains calm.
 Lighting/mood: muted blue-lavender twilight, soft atmospheric depth, readable and calm without turning the character into a silhouette.
-Constraints: remove date, time, circular spectrum, widgets, text, UI, logos, borders and watermarks. Preserve identity and clothing. No new characters. No fake interface. No text.
+Constraints: remove date, time, widgets, text, UI, logos, borders and watermarks. Preserve identity, clothing, and the segmented circular light orbit at about 20–25% lower brightness and local contrast than the home variants. No new characters. No fake interface. No text.
 ```
 
 Expected: one UI-free task PNG with character contrast only moderately reduced.
@@ -87,7 +87,7 @@ Use `view_image` for each output and verify:
 
 ```text
 Identity: same silver-haired, pink-eyed seated character and clothing language.
-Cleanliness: no date, time, spectrum, text, widget, logo, border or watermark.
+Cleanliness: no date, time, text, widget, logo, border or watermark; the decorative segmented circular light orbit remains visible.
 Layout: character in right third; left safe area and lower-center composer area remain usable.
 Consistency: all three belong to the same ruins-at-twilight world.
 Scene distinction: light is luminous; dark is blue-violet; task is only about 20% quieter.

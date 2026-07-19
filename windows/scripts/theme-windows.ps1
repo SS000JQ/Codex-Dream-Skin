@@ -263,6 +263,16 @@ function Initialize-DreamSkinThemeStore {
     $null = Copy-DreamSkinThemePackage -SourceDirectory $iceSeaSource `
       -DestinationDirectory $iceSeaDestination
   }
+  $twilightSource = Join-Path $SkillRoot 'presets\preset-twilight-floral-traces'
+  $twilightDestination = Join-Path $paths.Saved 'twilight-floral-traces'
+  $twilightDestinationTheme = Join-Path $twilightDestination 'theme.json'
+  $null = Read-DreamSkinTheme -ThemeDirectory $twilightSource
+  Assert-DreamSkinNoReparseComponents -Path $twilightDestination
+  Assert-DreamSkinNoReparseComponents -Path $twilightDestinationTheme
+  if (-not (Test-Path -LiteralPath $twilightDestinationTheme -PathType Leaf)) {
+    $null = Copy-DreamSkinThemePackage -SourceDirectory $twilightSource `
+      -DestinationDirectory $twilightDestination
+  }
   $null = Read-DreamSkinTheme -ThemeDirectory $paths.Active
   return $paths
 }
