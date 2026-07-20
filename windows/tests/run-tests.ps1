@@ -373,6 +373,40 @@ try {
     throw 'Theme thumbnail helper did not produce an exact 320x180 image.'
   }
 
+  $thumbnailInputDirectory = Join-Path $temporaryRoot 'thumbnail-input-directory'
+  New-Item -ItemType Directory -Path $thumbnailInputDirectory | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Root 'presets\preset-clearwind-flower-song\home-light.png') `
+    -Destination (Join-Path $thumbnailInputDirectory 'source.png')
+  $thumbnailInputJunction = Join-Path $temporaryRoot 'thumbnail-input-junction'
+  $null = New-Item -ItemType Junction -Path $thumbnailInputJunction -Target $thumbnailInputDirectory
+  $thumbnailInputReparseRejected = $false
+  try {
+    & (Join-Path $Root 'scripts\theme-thumbnail-windows.ps1') `
+      -InputPath (Join-Path $thumbnailInputJunction 'source.png') `
+      -OutputPath (Join-Path $temporaryRoot 'thumbs\reparse-input.jpg')
+  } catch { $thumbnailInputReparseRejected = $true }
+  [System.IO.Directory]::Delete($thumbnailInputJunction)
+  if (-not $thumbnailInputReparseRejected) {
+    throw 'Theme thumbnail helper followed a reparse-point input ancestor.'
+  }
+
+  $thumbnailOutputDirectory = Join-Path $temporaryRoot 'thumbnail-output-directory'
+  New-Item -ItemType Directory -Path $thumbnailOutputDirectory | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Root 'presets\preset-clearwind-flower-song\home-light.png') `
+    -Destination (Join-Path $thumbnailOutputDirectory 'existing-output.jpg')
+  $thumbnailOutputJunction = Join-Path $temporaryRoot 'thumbnail-output-junction'
+  $null = New-Item -ItemType Junction -Path $thumbnailOutputJunction -Target $thumbnailOutputDirectory
+  $thumbnailOutputReparseRejected = $false
+  try {
+    & (Join-Path $Root 'scripts\theme-thumbnail-windows.ps1') `
+      -InputPath (Join-Path $Root 'presets\preset-clearwind-flower-song\home-light.png') `
+      -OutputPath (Join-Path $thumbnailOutputJunction 'existing-output.jpg')
+  } catch { $thumbnailOutputReparseRejected = $true }
+  [System.IO.Directory]::Delete($thumbnailOutputJunction)
+  if (-not $thumbnailOutputReparseRejected) {
+    throw 'Theme thumbnail helper followed a reparse-point output component.'
+  }
+
   $switchResult = & (Join-Path $Root 'scripts\theme-switch-windows.ps1') `
     -ThemeId 'clearwind-flower-song' -StateRoot $themeStateRoot -SkillRoot $Root | ConvertFrom-Json
   if (-not $switchResult.ok -or $switchResult.themeId -cne 'clearwind-flower-song') {
@@ -642,6 +676,14 @@ try {
   if (-not $oversizedReadRejected -or -not $oversizedSetRejected) {
     throw 'The 16 MB image limit was not enforced before theme copy or payload construction.'
   }
+  $oversizedThumbnailRejected = $false
+  try {
+    & (Join-Path $Root 'scripts\theme-thumbnail-windows.ps1') -InputPath $oversizedImage `
+      -OutputPath (Join-Path $temporaryRoot 'thumbs\oversized.jpg')
+  } catch { $oversizedThumbnailRejected = $true }
+  if (-not $oversizedThumbnailRejected) {
+    throw 'Theme thumbnail helper accepted an image over the 16 MB limit.'
+  }
 
   $oversizedDimensionImage = Join-Path $temporaryRoot 'oversized-dimension.png'
   $pngHeader = New-Object byte[] 24
@@ -654,6 +696,14 @@ try {
   $oversizedDimensionRejected = $false
   try { $null = Set-DreamSkinActiveTheme -ImagePath $oversizedDimensionImage -Theme $null -StateRoot $themeStateRoot } catch { $oversizedDimensionRejected = $true }
   if (-not $oversizedDimensionRejected) { throw 'A 16384px/50MP-invalid import was copied into the active theme.' }
+  $oversizedDimensionThumbnailRejected = $false
+  try {
+    & (Join-Path $Root 'scripts\theme-thumbnail-windows.ps1') -InputPath $oversizedDimensionImage `
+      -OutputPath (Join-Path $temporaryRoot 'thumbs\oversized-dimension.jpg')
+  } catch { $oversizedDimensionThumbnailRejected = $true }
+  if (-not $oversizedDimensionThumbnailRejected) {
+    throw 'Theme thumbnail helper accepted an image over the 16384px/50MP limit.'
+  }
 
   $reparseStateRoot = Join-Path $temporaryRoot 'reparse-state'
   New-Item -ItemType Directory -Path $reparseStateRoot | Out-Null

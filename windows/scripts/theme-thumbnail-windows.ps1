@@ -7,16 +7,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot 'common-windows.ps1')
+. (Join-Path $PSScriptRoot 'theme-windows.ps1')
 
 $inputFullPath = [System.IO.Path]::GetFullPath($InputPath)
 $outputFullPath = [System.IO.Path]::GetFullPath($OutputPath)
-if (-not (Test-Path -LiteralPath $inputFullPath -PathType Leaf)) {
-  throw "Thumbnail input image does not exist: $inputFullPath"
-}
-$inputItem = Get-Item -LiteralPath $inputFullPath -Force
-if (($inputItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-  throw "Thumbnail input image cannot be a reparse point: $inputFullPath"
-}
+Assert-DreamSkinNoReparseComponents -Path $inputFullPath
+Assert-DreamSkinImageFile -Path $inputFullPath
+Assert-DreamSkinNoReparseComponents -Path $outputFullPath
 
 $outputParent = [System.IO.Path]::GetDirectoryName($outputFullPath)
 if (-not $outputParent) { throw "Thumbnail output path has no parent directory: $outputFullPath" }
@@ -26,6 +24,7 @@ if (-not (Test-Path -LiteralPath $outputParent)) {
 if (-not (Test-Path -LiteralPath $outputParent -PathType Container)) {
   throw "Thumbnail output parent is not a directory: $outputParent"
 }
+Assert-DreamSkinNoReparseComponents -Path $outputFullPath
 
 $temporaryPath = "$outputFullPath.$([guid]::NewGuid().ToString('N')).tmp"
 $sourceImage = $null
@@ -37,6 +36,7 @@ $qualityParameter = $null
 $published = $false
 try {
   try {
+    Assert-DreamSkinNoReparseComponents -Path $inputFullPath
     $sourceImage = [System.Drawing.Bitmap]::new($inputFullPath)
     if ($sourceImage.Width -lt 1 -or $sourceImage.Height -lt 1) {
       throw "Thumbnail input image has invalid dimensions: $inputFullPath"
@@ -74,8 +74,10 @@ try {
   }
 
   if (Test-Path -LiteralPath $outputFullPath) {
+    Assert-DreamSkinNoReparseComponents -Path $outputFullPath
     [System.IO.File]::Replace($temporaryPath, $outputFullPath, $null)
   } else {
+    Assert-DreamSkinNoReparseComponents -Path $outputFullPath
     [System.IO.File]::Move($temporaryPath, $outputFullPath)
   }
   $published = $true
