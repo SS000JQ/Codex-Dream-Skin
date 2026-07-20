@@ -64,6 +64,7 @@ function Get-DreamSkinValidatedImageMetadata {
   if ($null -eq $metadata -or $null -eq $metadata.width -or $null -eq $metadata.height) {
     throw "Image metadata is invalid or exceeds the 16384px / 50MP safety limit: $Path"
   }
+  return $metadata
 }
 
 function Assert-DreamSkinImageFile {
@@ -85,7 +86,7 @@ function Assert-DreamSkinImageFile {
     throw 'Theme image exceeds the 16 MB limit.'
   }
   if (-not $SkipImageMetadata) {
-    Get-DreamSkinValidatedImageMetadata -Path $fullPath
+    $null = Get-DreamSkinValidatedImageMetadata -Path $fullPath
   }
 }
 

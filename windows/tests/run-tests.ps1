@@ -364,6 +364,26 @@ try {
     (Split-Path -Leaf $clearwindPreset[0].Path) -cne 'clearwind-flower-song') {
     throw 'Clearwind Flower Song was not seeded exactly once alongside the existing presets.'
   }
+  $thumbnail = Join-Path $temporaryRoot 'thumbs\sample.jpg'
+  & (Join-Path $Root 'scripts\theme-thumbnail-windows.ps1') `
+    -InputPath (Join-Path $Root 'presets\preset-clearwind-flower-song\home-light.png') `
+    -OutputPath $thumbnail -Width 320 -Height 180
+  $metadata = Get-DreamSkinValidatedImageMetadata -Path $thumbnail
+  if ($metadata.width -ne 320 -or $metadata.height -ne 180) {
+    throw 'Theme thumbnail helper did not produce an exact 320x180 image.'
+  }
+
+  $switchResult = & (Join-Path $Root 'scripts\theme-switch-windows.ps1') `
+    -ThemeId 'clearwind-flower-song' -StateRoot $themeStateRoot -SkillRoot $Root | ConvertFrom-Json
+  if (-not $switchResult.ok -or $switchResult.themeId -cne 'clearwind-flower-song') {
+    throw 'Managed theme switch helper did not publish the selected theme.'
+  }
+  foreach ($invalidId in @('../escape', 'C:\escape', 'theme.name', "bad`nname", 'unknown-theme')) {
+    $accepted = $true
+    try { & (Join-Path $Root 'scripts\theme-switch-windows.ps1') -ThemeId $invalidId -StateRoot $themeStateRoot -SkillRoot $Root *> $null } catch { $accepted = $false }
+    if ($accepted) { throw "Unsafe or unknown theme ID was accepted: $invalidId" }
+  }
+
   $iceSeaPackage = Read-DreamSkinTheme -ThemeDirectory $iceSeaPreset[0].Path
   $iceSeaManifest = Read-DreamSkinUtf8File -Path (Join-Path $iceSeaPreset[0].Path 'theme.json') | ConvertFrom-Json
   if ($iceSeaPackage.Theme.appearance -cne 'auto' -or
