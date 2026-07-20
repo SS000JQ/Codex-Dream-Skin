@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -128,7 +129,7 @@ const runPowerShell = async (scriptPath, args) => {
   return JSON.stringify({ ok: true, themeId: "valid", name: "Valid Theme" });
 };
 
-const service = createThemeCatalogService({ stateRoot, skillRoot, runPowerShell, readTheme });
+let service = createThemeCatalogService({ stateRoot, skillRoot, runPowerShell, readTheme });
 try {
   const [catalog, concurrentCatalog] = await Promise.all([
     service.list({ appearance: "dark" }),
@@ -164,10 +165,23 @@ try {
   assert.equal(thumbnailCallsAfterFirstList.length, 2);
   const validFirstThumbnail = thumbnailCallsAfterFirstList.find((call) =>
     call.args[call.args.indexOf("-InputPath") + 1] === path.join(validDirectory, "dark.jpg"));
+  const singleFirstThumbnail = thumbnailCallsAfterFirstList.find((call) =>
+    call.args[call.args.indexOf("-InputPath") + 1].endsWith(path.join("single", "background.jpg")));
   assert.ok(validFirstThumbnail);
+  assert.ok(singleFirstThumbnail);
   const firstValidCachePath = validFirstThumbnail.args[validFirstThumbnail.args.indexOf("-OutputPath") + 1];
-  assert.equal(path.dirname(firstValidCachePath), path.join(stateRoot, "theme-thumbnails", "v1"));
+  const firstSingleCachePath = singleFirstThumbnail.args[singleFirstThumbnail.args.indexOf("-OutputPath") + 1];
+  const firstValidCacheRelative = path.relative(
+    path.join(stateRoot, "theme-thumbnails", "v1"), firstValidCachePath).split(path.sep);
+  assert.equal(firstValidCacheRelative.length, 3);
+  assert.match(firstValidCacheRelative[0], /^[a-f0-9]{64}$/);
+  assert.equal(firstValidCacheRelative[1], "dark");
   assert.match(path.basename(firstValidCachePath), /^[a-f0-9]{64}\.jpg$/);
+  const validOwnedRoot = path.dirname(firstValidCachePath);
+  const unmanagedSidecar = path.join(validOwnedRoot, "keep.txt");
+  const cacheLikeDirectory = path.join(validOwnedRoot, `${"f".repeat(64)}.jpg`);
+  await fs.writeFile(unmanagedSidecar, "keep", "utf8");
+  await fs.mkdir(cacheLikeDirectory);
 
   await service.list({ appearance: "dark" });
   assert.equal(calls.filter((call) =>
@@ -176,6 +190,8 @@ try {
 
   const darkPath = path.join(validDirectory, "dark.jpg");
   await fs.appendFile(darkPath, Buffer.from("-changed"));
+  service.dispose();
+  service = createThemeCatalogService({ stateRoot, skillRoot, runPowerShell, readTheme });
   const changedCatalog = await service.list({ appearance: "dark" });
   assert.match(changedCatalog.themes.find((item) => item.id === "valid").thumbnailDataUrl,
     /^data:image\/jpeg;base64,/);
@@ -189,6 +205,12 @@ try {
   await assert.rejects(() => fs.stat(firstValidCachePath), { code: "ENOENT" });
   assert.equal((await fs.stat(replacementPath)).isFile(), true,
     "The valid replacement must exist before the stale cache entry is pruned.");
+  assert.equal((await fs.stat(firstSingleCachePath)).isFile(), true,
+    "Restart pruning must not remove a different theme's cache entry.");
+  assert.equal((await fs.readFile(unmanagedSidecar, "utf8")), "keep",
+    "Restart pruning must leave unknown files untouched.");
+  assert.equal((await fs.stat(cacheLikeDirectory)).isDirectory(), true,
+    "Restart pruning must never remove directories, even when their names resemble cache files.");
 
   switchGate = deferred();
   switchStarted = deferred();
@@ -216,4 +238,62 @@ try {
   await fs.rm(root, { recursive: true, force: true });
 }
 
-console.log("PASS: managed theme catalog validation, caching, and serialized switching.");
+const adapterRoot = await fs.mkdtemp(path.join(os.tmpdir(), "dream-skin-theme-adapter-"));
+try {
+  const adapterStateRoot = path.join(adapterRoot, "state");
+  const adapterSkillRoot = path.join(adapterRoot, "skill");
+  const adapterScriptsRoot = path.join(adapterSkillRoot, "scripts");
+  const adapterThemeRoot = path.join(adapterStateRoot, "themes", "unicode");
+  const adapterActiveRoot = path.join(adapterStateRoot, "active-theme");
+  await Promise.all([
+    fs.mkdir(adapterScriptsRoot, { recursive: true }),
+    fs.mkdir(adapterThemeRoot, { recursive: true }),
+    fs.mkdir(adapterActiveRoot, { recursive: true }),
+  ]);
+  const adapterImagePath = path.join(adapterThemeRoot, "background.jpg");
+  await fs.writeFile(adapterImagePath, Buffer.from("adapter-source"));
+  await fs.writeFile(path.join(adapterScriptsRoot, "theme-thumbnail-windows.ps1"), `
+param([string]$InputPath, [string]$OutputPath, [int]$Width, [int]$Height)
+[System.IO.File]::WriteAllBytes($OutputPath, [byte[]]@(
+  0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0xb4,
+  0x01, 0x40, 0x01, 0x01, 0x11, 0x00, 0xff, 0xd9
+))
+`, "utf8");
+  await fs.writeFile(path.join(adapterScriptsRoot, "theme-switch-windows.ps1"), `
+param([string]$ThemeId, [string]$StateRoot, [string]$SkillRoot)
+$name = -join @([char]0x6674, [char]0x98ce, [char]0x82b1, [char]0x8bed)
+[ordered]@{ ok = $true; themeId = $ThemeId; name = $name } | ConvertTo-Json -Compress
+`, "utf8");
+  const adapterReadTheme = async (themeDirectory) => {
+    if (themeDirectory === adapterActiveRoot) return { theme: { id: "unicode" } };
+    const imageStat = await fs.stat(adapterImagePath);
+    return {
+      theme: { id: "unicode", name: "晴风花语", image: "background.jpg" },
+      assets: { background: { imagePath: adapterImagePath, imageStat } },
+    };
+  };
+  const adapterService = createThemeCatalogService({
+    stateRoot: adapterStateRoot,
+    skillRoot: adapterSkillRoot,
+    readTheme: adapterReadTheme,
+  });
+  const originalCodePageResult = spawnSync("chcp.com", [], { encoding: "ascii" });
+  assert.equal(originalCodePageResult.status, 0, originalCodePageResult.stderr);
+  const originalCodePage = originalCodePageResult.stdout.match(/\d+/)?.[0];
+  assert.ok(originalCodePage, "The Windows console code page must be discoverable for restoration.");
+  try {
+    const legacyCodePageResult = spawnSync("chcp.com", ["936"], { encoding: "ascii" });
+    assert.equal(legacyCodePageResult.status, 0, legacyCodePageResult.stderr);
+    await adapterService.list({ appearance: "dark" });
+    const adapterResult = await adapterService.switchTheme("unicode");
+    assert.equal(adapterResult.name, "晴风花语",
+      "The real PowerShell adapter must transport non-ASCII JSON independently of the console code page.");
+  } finally {
+    spawnSync("chcp.com", [originalCodePage], { stdio: "ignore" });
+    adapterService.dispose();
+  }
+} finally {
+  await fs.rm(adapterRoot, { recursive: true, force: true });
+}
+
+console.log("PASS: managed theme catalog validation, caching, serialized switching, and UTF-8 transport.");

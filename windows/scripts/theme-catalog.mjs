@@ -11,6 +11,33 @@ const CACHE_VERSION = "v1";
 const THUMBNAIL_WIDTH = 320;
 const THUMBNAIL_HEIGHT = 180;
 const UNAVAILABLE_ERROR = "不可用";
+const CACHE_FILE_PATTERN = /^[a-f0-9]{64}\.jpg$/;
+const POWERSHELL_UTF8_COMMAND = `& {
+  $ErrorActionPreference = 'Stop'
+  $utf8 = [System.Text.UTF8Encoding]::new($false)
+  [Console]::InputEncoding = $utf8
+  [Console]::OutputEncoding = $utf8
+  $OutputEncoding = $utf8
+  $scriptPath = $utf8.GetString(
+    [Convert]::FromBase64String($env:CODEX_DREAM_SKIN_HELPER_PATH_B64))
+  $parametersJson = $utf8.GetString(
+    [Convert]::FromBase64String($env:CODEX_DREAM_SKIN_HELPER_PARAMETERS_B64))
+  $parametersObject = $parametersJson | ConvertFrom-Json
+  $scriptParameters = @{}
+  foreach ($property in $parametersObject.PSObject.Properties) {
+    $parameterName = $property.Name
+    if ($parameterName -cnotmatch '^[A-Za-z][A-Za-z0-9]*$') {
+      throw 'PowerShell helper parameter name is invalid.'
+    }
+    if ($scriptParameters.ContainsKey($parameterName)) {
+      throw 'PowerShell helper parameter name is duplicated.'
+    }
+    $scriptParameters[$parameterName] = [string]$property.Value
+  }
+  & $scriptPath @scriptParameters
+}`;
+const POWERSHELL_UTF8_ENCODED_COMMAND = Buffer.from(
+  POWERSHELL_UTF8_COMMAND, "utf16le").toString("base64");
 
 function validateThemeIdSyntax(value) {
   if (typeof value !== "string" || !THEME_ID_PATTERN.test(value)) {
@@ -57,13 +84,37 @@ export function validateThemeSwitchMessage(raw) {
 }
 
 function runPowerShellProcess(scriptPath, args) {
+  if (!Array.isArray(args) || args.length % 2 !== 0) {
+    return Promise.reject(new Error("PowerShell helper arguments must be name/value pairs"));
+  }
+  const parameters = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const name = args[index];
+    if (typeof name !== "string" || !/^-[A-Za-z][A-Za-z0-9]*$/.test(name) ||
+        typeof args[index + 1] !== "string") {
+      return Promise.reject(new Error("PowerShell helper argument is invalid"));
+    }
+    const parameterName = name.slice(1);
+    if (Object.hasOwn(parameters, parameterName)) {
+      return Promise.reject(new Error("PowerShell helper parameter is duplicated"));
+    }
+    parameters[parameterName] = args[index + 1];
+  }
   return new Promise((resolve, reject) => {
     const child = spawn("powershell.exe", [
       "-NoProfile",
       "-ExecutionPolicy", "Bypass",
-      "-File", scriptPath,
-      ...args,
-    ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      "-EncodedCommand", POWERSHELL_UTF8_ENCODED_COMMAND,
+    ], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        CODEX_DREAM_SKIN_HELPER_PATH_B64: Buffer.from(scriptPath, "utf8").toString("base64"),
+        CODEX_DREAM_SKIN_HELPER_PARAMETERS_B64: Buffer.from(
+          JSON.stringify(parameters), "utf8").toString("base64"),
+      },
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
@@ -160,11 +211,11 @@ export function createThemeCatalogService({
 
   const themesRoot = path.join(stateRoot, "themes");
   const activeRoot = path.join(stateRoot, "active-theme");
-  const cacheRoot = path.join(stateRoot, "theme-thumbnails", CACHE_VERSION);
+  const thumbnailRoot = path.join(stateRoot, "theme-thumbnails");
+  const cacheRoot = path.join(thumbnailRoot, CACHE_VERSION);
   const thumbnailScript = path.join(skillRoot, "scripts", "theme-thumbnail-windows.ps1");
   const switchScript = path.join(skillRoot, "scripts", "theme-switch-windows.ps1");
   const cacheWork = new Map();
-  const currentCacheByThemeAppearance = new Map();
   const catalogs = new Map();
   let lastAppearance = "dark";
   let switchInFlight = false;
@@ -183,19 +234,55 @@ export function createThemeCatalogService({
     }
   }
 
+  async function ensurePlainDirectory(directory) {
+    try {
+      await fs.mkdir(directory);
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+    }
+    const directoryStat = await fs.lstat(directory);
+    if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
+      throw new Error("Theme thumbnail cache directory is unsafe");
+    }
+  }
+
+  async function ensureOwnedCacheDirectory(themeId, appearance) {
+    await ensurePlainDirectory(thumbnailRoot);
+    await ensurePlainDirectory(cacheRoot);
+    const ownerId = createHash("sha256").update(themeId).digest("hex");
+    const ownerRoot = path.join(cacheRoot, ownerId);
+    await ensurePlainDirectory(ownerRoot);
+    const ownedAppearanceRoot = path.join(ownerRoot, appearance);
+    await ensurePlainDirectory(ownedAppearanceRoot);
+    return ownedAppearanceRoot;
+  }
+
+  async function pruneOwnedCacheFiles(ownedRoot, keepFileName) {
+    const entries = await fs.readdir(ownedRoot, { withFileTypes: true });
+    await Promise.all(entries.map(async (entry) => {
+      if (entry.name === keepFileName || !CACHE_FILE_PATTERN.test(entry.name) ||
+          !entry.isFile() || entry.isSymbolicLink()) return;
+      await fs.rm(path.join(ownedRoot, entry.name), { force: true });
+    }));
+  }
+
   async function cacheThumbnail(themeId, appearance, source) {
     const imageStat = source.imageStat ?? await fs.stat(source.imagePath);
     if (!imageStat.isFile()) throw new Error("Thumbnail source is not a file");
     const fingerprint = thumbnailFingerprint(themeId, appearance, imageStat);
-    const outputPath = path.join(cacheRoot, `${fingerprint}.jpg`);
-    const cacheKey = `${themeId}\0${appearance}`;
+    const cacheFileName = `${fingerprint}.jpg`;
 
     if (!cacheWork.has(fingerprint)) {
       let work;
       work = (async () => {
-        await fs.mkdir(cacheRoot, { recursive: true });
+        const ownedRoot = await ensureOwnedCacheDirectory(themeId, appearance);
+        const outputPath = path.join(ownedRoot, cacheFileName);
         let bytes = null;
         try {
+          const outputStat = await fs.lstat(outputPath);
+          if (!outputStat.isFile() || outputStat.isSymbolicLink()) {
+            throw new Error("Theme thumbnail cache file is unsafe");
+          }
           bytes = await fs.readFile(outputPath);
           const metadata = readImageMetadata(bytes, ".jpg");
           if (!metadata || metadata.width !== THUMBNAIL_WIDTH || metadata.height !== THUMBNAIL_HEIGHT) {
@@ -212,6 +299,10 @@ export function createThemeCatalogService({
             "-Width", String(THUMBNAIL_WIDTH),
             "-Height", String(THUMBNAIL_HEIGHT),
           ]);
+          const outputStat = await fs.lstat(outputPath);
+          if (!outputStat.isFile() || outputStat.isSymbolicLink()) {
+            throw new Error("Thumbnail helper produced an unsafe file");
+          }
           bytes = await fs.readFile(outputPath);
           const metadata = readImageMetadata(bytes, ".jpg");
           if (!metadata || metadata.width !== THUMBNAIL_WIDTH || metadata.height !== THUMBNAIL_HEIGHT) {
@@ -219,12 +310,7 @@ export function createThemeCatalogService({
             throw new Error("Thumbnail helper produced an invalid image");
           }
         }
-
-        const previousPath = currentCacheByThemeAppearance.get(cacheKey);
-        currentCacheByThemeAppearance.set(cacheKey, outputPath);
-        if (previousPath && previousPath !== outputPath) {
-          await fs.rm(previousPath, { force: true });
-        }
+        await pruneOwnedCacheFiles(ownedRoot, cacheFileName);
         return `data:image/jpeg;base64,${bytes.toString("base64")}`;
       })().finally(() => {
         if (cacheWork.get(fingerprint) === work) cacheWork.delete(fingerprint);
@@ -340,7 +426,6 @@ export function createThemeCatalogService({
   function dispose() {
     disposed = true;
     catalogs.clear();
-    currentCacheByThemeAppearance.clear();
   }
 
   return { list, switchTheme, dispose };
