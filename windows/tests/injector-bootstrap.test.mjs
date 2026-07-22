@@ -175,17 +175,17 @@ assert.match(source, /context\.auxData\?\.frameId === this\.mainFrameId/,
 const watchStart = source.indexOf("async function runWatch(options)");
 const watchEnd = source.indexOf("if (path.resolve(process.argv[1]", watchStart);
 const watchSource = source.slice(watchStart, watchEnd);
-const bindingFactory = watchSource.indexOf("const createThemeBinding = async");
-const factoryProbe = watchSource.indexOf("await probeSession(session)", bindingFactory);
-const bindingAttach = watchSource.indexOf("return attachThemeSwitchBinding", factoryProbe);
+const bindingVerifier = watchSource.indexOf("const verifyThemeSession = async");
+const verifierProbe = watchSource.indexOf("await probeSession(session)", bindingVerifier);
+const bindingAttach = watchSource.indexOf("createBinding: ({ id, session, service }) => attachThemeSwitchBinding");
 const verifiedProbe = watchSource.indexOf("if (!probe?.codex)");
-const verifiedBindingCreation = watchSource.indexOf(
-  "await createThemeBinding(target.id, session)", verifiedProbe);
-const sessionExposure = watchSource.indexOf("sessions.set(target.id, session)", verifiedBindingCreation);
-assert.ok(watchStart >= 0 && bindingFactory >= 0 && factoryProbe > bindingFactory &&
-  bindingAttach > factoryProbe && verifiedProbe >= 0 &&
-  verifiedBindingCreation > verifiedProbe && sessionExposure > verifiedBindingCreation,
-"The theme binding must attach only after Codex shell verification and before exposing the session.");
+const sessionExposure = watchSource.indexOf("sessions.set(target.id, session)", verifiedProbe);
+const verifiedReconcile = watchSource.indexOf(
+  "reconcileThemeBinding(target.id, session, { force: true })", sessionExposure);
+assert.ok(watchStart >= 0 && bindingVerifier >= 0 && verifierProbe > bindingVerifier &&
+  bindingAttach > verifierProbe && verifiedProbe >= 0 && sessionExposure > verifiedProbe &&
+  verifiedReconcile > sessionExposure,
+"The theme binding lifecycle must attach only after initial and current Codex shell verification.");
 assert.match(source,
   /function managedThemeCatalogContext\(themeDir\)[\s\S]*path\.basename\([^)]*\)[\s\S]*active-theme/,
   "Watch mode must restrict the catalog service to the managed active-theme directory.");
@@ -193,7 +193,7 @@ assert.match(watchSource, /managedThemeCatalogContext\(options\.themeDir\)/,
   "Only watch mode may derive managed theme catalog authority.");
 assert.match(watchSource, /createThemeCatalogService/,
   "Watch mode must create the managed theme catalog service.");
-assert.match(watchSource, /themeBinding[\s\S]*\.dispose\(\)/,
+assert.match(watchSource, /themeBindingLifecycle\?\.dispose\(\)/,
   "Pause, target removal, and shutdown must dispose restricted binding state.");
 const oneShotStart = source.indexOf("async function runOneShot(options)");
 const oneShotSource = source.slice(oneShotStart, watchStart);

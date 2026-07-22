@@ -3,6 +3,8 @@ import vm from "node:vm";
 import {
   THEME_SWITCH_BINDING,
   attachThemeSwitchBinding,
+  createThemeBindingLifecycle,
+  dispatchCdpListeners,
   pushThemeCatalog,
   pushThemeSwitchResult,
 } from "../scripts/injector.mjs";
@@ -58,6 +60,116 @@ function validRequest(requestId = "req-1", themeId = "ice-sea-starlight") {
 }
 
 assert.equal(THEME_SWITCH_BINDING, "__codexDreamSkinThemeSwitch");
+
+{
+  const session = { id: "primary" };
+  let verified = true;
+  let serviceCreations = 0;
+  let serviceDisposals = 0;
+  let bindingCreations = 0;
+  let bindingDisposals = 0;
+  let refreshes = 0;
+  const lifecycle = createThemeBindingLifecycle({
+    async verifySession(id, candidate) {
+      assert.equal(id, "primary");
+      assert.equal(candidate, session);
+      return verified;
+    },
+    createService() {
+      serviceCreations += 1;
+      return { dispose() { serviceDisposals += 1; } };
+    },
+    async createBinding({ id, session: candidate, service }) {
+      assert.equal(id, "primary");
+      assert.equal(candidate, session);
+      assert.ok(service);
+      bindingCreations += 1;
+      return {
+        async refresh({ force }) {
+          assert.equal(force, true);
+          refreshes += 1;
+        },
+        async dispose() { bindingDisposals += 1; },
+      };
+    },
+  });
+
+  assert.equal(await lifecycle.reconcile("primary", session, { force: true }), true);
+  assert.deepEqual({ serviceCreations, bindingCreations, refreshes }, {
+    serviceCreations: 1,
+    bindingCreations: 1,
+    refreshes: 1,
+  });
+
+  verified = false;
+  assert.equal(await lifecycle.reconcile("primary", session, { force: true }), false,
+    "A still-listed target must lose binding authority when shell verification fails.");
+  assert.deepEqual({ bindingDisposals, serviceDisposals }, {
+    bindingDisposals: 1,
+    serviceDisposals: 1,
+  });
+
+  verified = true;
+  assert.equal(await lifecycle.reconcile("primary", session, { force: true }), true,
+    "A still-listed target may reattach only after shell verification recovers.");
+  assert.deepEqual({ serviceCreations, bindingCreations, refreshes }, {
+    serviceCreations: 2,
+    bindingCreations: 2,
+    refreshes: 2,
+  });
+
+  await lifecycle.dispose();
+  assert.deepEqual({ bindingDisposals, serviceDisposals }, {
+    bindingDisposals: 2,
+    serviceDisposals: 2,
+  });
+}
+
+{
+  const unhandled = [];
+  const onUnhandled = (error) => { unhandled.push(error); };
+  process.on("unhandledRejection", onUnhandled);
+  const session = new FakeCdpSession();
+  let rejectEvaluation = true;
+  let switchCalls = 0;
+  session.evaluateAdapter = async () => {
+    if (rejectEvaluation) throw new Error("renderer navigated during callback");
+    return undefined;
+  };
+  const binding = await attachThemeSwitchBinding({
+    session,
+    service: {
+      async switchTheme(themeId) {
+        switchCalls += 1;
+        return { ok: true, themeId, name: themeId, catalog: { activeThemeId: themeId, themes: [] } };
+      },
+    },
+    getAppearance: () => "dark",
+    isActive: () => true,
+  });
+
+  try {
+    const listeners = session.listeners.get("Runtime.bindingCalled");
+    assert.doesNotThrow(() => dispatchCdpListeners(
+      listeners,
+      bindingEvent({}, { payload: "not-json" }),
+    ));
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(unhandled, [],
+      "Rejected renderer evaluation must be contained at the CDP listener dispatch boundary.");
+
+    rejectEvaluation = false;
+    dispatchCdpListeners(listeners, bindingEvent(validRequest("req-after-rejection")));
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(switchCalls, 1,
+      "A contained listener rejection must not stop later binding events.");
+  } finally {
+    await binding.dispose();
+    process.removeListener("unhandledRejection", onUnhandled);
+  }
+}
 
 {
   const delivered = { catalogs: [], results: [] };
