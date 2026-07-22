@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readImageMetadata } from "./image-metadata.mjs";
+import {
+  createThemeCatalogService,
+  validateThemeSwitchMessage,
+} from "./theme-catalog.mjs";
 
 export { readImageMetadata };
 
@@ -14,6 +18,155 @@ const MAX_ART_BYTES = 16 * 1024 * 1024;
 const STRONG_THEME_AUDIT_MS = 30000;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 const BROWSER_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
+
+export const THEME_SWITCH_BINDING = "__codexDreamSkinThemeSwitch";
+
+const THEME_SWITCH_ERRORS = Object.freeze({
+  "invalid-request": "Invalid theme switch request.",
+  busy: "A theme switch is already in progress.",
+  unavailable: "Theme is unavailable.",
+  "switch-failed": "Theme switch failed.",
+});
+
+function rendererJsonLiteral(value) {
+  const literal = JSON.stringify(value);
+  if (literal === undefined) throw new Error("Renderer callback value is not serializable");
+  return literal.replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+export function pushThemeCatalog(session, catalog) {
+  const literal = rendererJsonLiteral(catalog);
+  return session.evaluate(
+    `window.__CODEX_DREAM_SKIN_STATE__?.setThemeCatalog?.(${literal})`,
+  );
+}
+
+export function pushThemeSwitchResult(session, result) {
+  const literal = rendererJsonLiteral(result);
+  return session.evaluate(
+    `window.__CODEX_DREAM_SKIN_STATE__?.resolveThemeSwitch?.(${literal})`,
+  );
+}
+
+function fixedThemeSwitchError(code, requestId = null) {
+  return {
+    ok: false,
+    requestId,
+    code,
+    message: THEME_SWITCH_ERRORS[code],
+  };
+}
+
+function safeThemeSwitchSuccess(request, result) {
+  if (!result || result.ok !== true || result.themeId !== request.themeId ||
+      typeof result.name !== "string" || result.name.length < 1 || result.name.length > 120 ||
+      /[\u0000-\u001f]/.test(result.name)) {
+    throw new Error("Theme service returned an invalid switch result");
+  }
+  return {
+    ok: true,
+    requestId: request.requestId,
+    themeId: result.themeId,
+    name: result.name,
+  };
+}
+
+function themeSwitchFailureCode(error) {
+  const message = error?.message ?? "";
+  if (/^Theme switch is already in progress \(busy\)$/i.test(message)) return "busy";
+  if (/^Theme ID is (?:invalid|unknown|unavailable)\b/i.test(message)) return "unavailable";
+  return "switch-failed";
+}
+
+export async function attachThemeSwitchBinding({
+  session,
+  service,
+  getAppearance,
+  isActive,
+}) {
+  if (!session || typeof session.send !== "function" || typeof session.on !== "function" ||
+      typeof session.evaluate !== "function" || !service ||
+      typeof service.switchTheme !== "function" || typeof getAppearance !== "function" ||
+      typeof isActive !== "function") {
+    throw new Error("Theme switch binding adapters are required");
+  }
+  if (!Number.isInteger(session.defaultExecutionContextId)) {
+    throw new Error("Verified renderer execution context is unavailable");
+  }
+
+  let disposed = false;
+  let switchInFlight = false;
+  let lastAppearance = null;
+  await session.send("Runtime.addBinding", { name: THEME_SWITCH_BINDING });
+
+  const canHandle = async (event) => !disposed &&
+    event?.name === THEME_SWITCH_BINDING &&
+    Number.isInteger(event.executionContextId) &&
+    event.executionContextId === session.defaultExecutionContextId &&
+    await isActive();
+
+  const listener = async (event) => {
+    if (!await canHandle(event)) return;
+    let request;
+    try {
+      request = validateThemeSwitchMessage(event.payload);
+    } catch {
+      if (await canHandle(event)) {
+        await pushThemeSwitchResult(session, fixedThemeSwitchError("invalid-request"));
+      }
+      return;
+    }
+    if (switchInFlight) {
+      if (await canHandle(event)) {
+        await pushThemeSwitchResult(
+          session,
+          fixedThemeSwitchError("busy", request.requestId),
+        );
+      }
+      return;
+    }
+
+    switchInFlight = true;
+    try {
+      const switched = await service.switchTheme(request.themeId);
+      const success = safeThemeSwitchSuccess(request, switched);
+      if (!await canHandle(event)) return;
+      if (switched.catalog) await pushThemeCatalog(session, switched.catalog);
+      if (!await canHandle(event)) return;
+      await pushThemeSwitchResult(session, success);
+    } catch (error) {
+      if (await canHandle(event)) {
+        await pushThemeSwitchResult(
+          session,
+          fixedThemeSwitchError(themeSwitchFailureCode(error), request.requestId),
+        );
+      }
+    } finally {
+      switchInFlight = false;
+    }
+  };
+
+  const unsubscribe = session.on("Runtime.bindingCalled", listener);
+  return {
+    async refresh({ force = false } = {}) {
+      if (disposed || typeof service.list !== "function" || !await isActive()) return false;
+      const appearance = await getAppearance();
+      if (appearance !== "light" && appearance !== "dark") return false;
+      if (!force && appearance === lastAppearance) return false;
+      const catalog = await service.list({ appearance });
+      if (disposed || !await isActive()) return false;
+      await pushThemeCatalog(session, catalog);
+      lastAppearance = appearance;
+      return true;
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (typeof unsubscribe === "function") unsubscribe();
+      await session.send("Runtime.removeBinding", { name: THEME_SWITCH_BINDING }).catch(() => {});
+    },
+  };
+}
 
 class CdpIdentityMismatchError extends Error {}
 
@@ -99,6 +252,9 @@ class CdpSession {
     this.pending = new Map();
     this.listeners = new Map();
     this.closed = false;
+    this.mainFrameId = null;
+    this.defaultExecutionContexts = new Map();
+    this.defaultExecutionContextId = null;
   }
 
   async open() {
@@ -122,6 +278,9 @@ class CdpSession {
     });
     await this.send("Runtime.enable");
     await this.send("Page.enable");
+    const frameTree = await this.send("Page.getFrameTree");
+    this.mainFrameId = frameTree.frameTree?.frame?.id ?? null;
+    this.defaultExecutionContextId = this.defaultExecutionContexts.get(this.mainFrameId) ?? null;
     return this;
   }
 
@@ -132,6 +291,38 @@ class CdpSession {
     } catch {
       this.close();
       return;
+    }
+    if (message.method === "Runtime.executionContextCreated") {
+      const context = message.params?.context;
+      if (Number.isInteger(context?.id) && context.auxData?.isDefault === true &&
+          typeof context.auxData?.frameId === "string") {
+        this.defaultExecutionContexts.set(context.auxData.frameId, context.id);
+        if (context.auxData?.frameId === this.mainFrameId) {
+          this.defaultExecutionContextId = context.id;
+        }
+      }
+    } else if (message.method === "Runtime.executionContextDestroyed") {
+      const destroyedId = message.params?.executionContextId;
+      for (const [frameId, contextId] of this.defaultExecutionContexts) {
+        if (contextId === destroyedId) this.defaultExecutionContexts.delete(frameId);
+      }
+      if (destroyedId === this.defaultExecutionContextId) this.defaultExecutionContextId = null;
+    } else if (message.method === "Runtime.executionContextsCleared") {
+      this.defaultExecutionContexts.clear();
+      this.defaultExecutionContextId = null;
+    } else if (message.method === "Page.frameNavigated") {
+      const frame = message.params?.frame;
+      if (typeof frame?.id === "string" && !frame.parentId) {
+        this.mainFrameId = frame.id;
+        this.defaultExecutionContextId = this.defaultExecutionContexts.get(frame.id) ?? null;
+      }
+    } else if (message.method === "Page.frameDetached") {
+      const frameId = message.params?.frameId;
+      this.defaultExecutionContexts.delete(frameId);
+      if (frameId === this.mainFrameId) {
+        this.mainFrameId = null;
+        this.defaultExecutionContextId = null;
+      }
     }
     if (message.id) {
       const waiter = this.pending.get(message.id);
@@ -149,6 +340,12 @@ class CdpSession {
     const listeners = this.listeners.get(method) ?? [];
     listeners.push(listener);
     this.listeners.set(method, listeners);
+    return () => {
+      const current = this.listeners.get(method) ?? [];
+      const next = current.filter((item) => item !== listener);
+      if (next.length) this.listeners.set(method, next);
+      else this.listeners.delete(method);
+    };
   }
 
   send(method, params = {}) {
@@ -503,6 +700,23 @@ async function waitForCodexProbe(session, timeoutMs = 1800) {
   return probe;
 }
 
+async function rendererAppearance(session) {
+  return session.evaluate(`(() => {
+    const classes = document.documentElement?.classList;
+    if (classes?.contains('dream-theme-light')) return 'light';
+    if (classes?.contains('dream-theme-dark')) return 'dark';
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  })()`);
+}
+
+function managedThemeCatalogContext(themeDir) {
+  const activeThemeDir = path.resolve(themeDir);
+  if (path.basename(activeThemeDir) !== "active-theme") return null;
+  const stateRoot = path.dirname(activeThemeDir);
+  if (path.resolve(stateRoot, "active-theme") !== activeThemeDir) return null;
+  return { stateRoot, skillRoot: root };
+}
+
 async function connectTarget(target, port) {
   return new CdpSession(target, port).open();
 }
@@ -753,6 +967,8 @@ async function runWatch(options) {
   const fallbackTargets = new Map();
   const fallbackListeners = new Set();
   const targetFailures = new Map();
+  const themeBindings = new Map();
+  const managedThemeContext = managedThemeCatalogContext(options.themeDir);
   let stopping = false;
   let listFailures = 0;
   let lastListErrorLogAt = 0;
@@ -760,7 +976,50 @@ async function runWatch(options) {
   let lastStrongThemeAuditAt = 0;
   let loadedPayload = null;
   let paused = false;
+  let themeService = null;
   const stop = () => { stopping = true; };
+  const ensureThemeService = () => {
+    if (!managedThemeContext) return null;
+    if (!themeService) {
+      themeService = createThemeCatalogService({
+        ...managedThemeContext,
+        readTheme: loadTheme,
+      });
+    }
+    return themeService;
+  };
+  const disposeThemeBinding = async (id) => {
+    const themeBinding = themeBindings.get(id);
+    themeBindings.delete(id);
+    await themeBinding?.dispose();
+  };
+  const disposeThemeSwitching = async () => {
+    for (const id of [...themeBindings.keys()]) await disposeThemeBinding(id);
+    themeService?.dispose();
+    themeService = null;
+  };
+  const createThemeBinding = async (id, session) => {
+    if (!managedThemeContext || paused || stopping || session.closed) return null;
+    const verified = await probeSession(session).catch(() => null);
+    if (!verified?.codex) return null;
+    const service = ensureThemeService();
+    return attachThemeSwitchBinding({
+      session,
+      service,
+      getAppearance: () => rendererAppearance(session),
+      isActive: async () => {
+        if (paused || stopping || sessions.get(id) !== session || session.closed) return false;
+        return Boolean((await probeSession(session).catch(() => null))?.codex);
+      },
+    });
+  };
+  const refreshThemeBinding = async (id, { force = false } = {}) => {
+    try {
+      await themeBindings.get(id)?.refresh({ force });
+    } catch {
+      console.error(`[dream-skin] theme catalog refresh unavailable for ${id}`);
+    }
+  };
   const rejectTarget = (target, baseDelayMs, error = null) => {
     const previous = targetFailures.get(target.id) ?? { failures: 0, lastLogAt: 0 };
     const failures = previous.failures + 1;
@@ -856,6 +1115,7 @@ async function runWatch(options) {
           try {
             const previousEarlyScript = earlyScripts.get(id);
             if (paused) {
+              await disposeThemeBinding(id);
               await removeFromSession(session);
               await removeEarlyPayload(session, previousEarlyScript);
               earlyScripts.delete(id);
@@ -880,6 +1140,11 @@ async function runWatch(options) {
               else earlyScripts.delete(id);
               await removeEarlyPayload(session, previousEarlyScript);
               await applyToSession(session, loadedPayload.payload);
+              if (!themeBindings.has(id)) {
+                const themeBinding = await createThemeBinding(id, session);
+                if (themeBinding) themeBindings.set(id, themeBinding);
+              }
+              await refreshThemeBinding(id, { force: true });
             }
           } catch (error) {
             console.error(`[dream-skin] live theme update failed for ${id}: ${error.message}`);
@@ -887,11 +1152,17 @@ async function runWatch(options) {
             earlyScripts.delete(id);
             fallbackTargets.delete(id);
             fallbackListeners.delete(id);
+            await disposeThemeBinding(id);
             session.close();
             sessions.delete(id);
           }
         }
+        if (paused) await disposeThemeSwitching();
         console.log(paused ? "[dream-skin] paused" : `[dream-skin] active theme ${loadedPayload.theme.id}`);
+      }
+
+      if (!paused) {
+        for (const id of themeBindings.keys()) await refreshThemeBinding(id);
       }
 
       const activeIds = new Set(targets.map((target) => target.id));
@@ -900,6 +1171,7 @@ async function runWatch(options) {
       }
       for (const [id, session] of sessions) {
         if (!activeIds.has(id) || session.closed) {
+          await disposeThemeBinding(id);
           await removeEarlyPayload(session, earlyScripts.get(id));
           earlyScripts.delete(id);
           fallbackTargets.delete(id);
@@ -954,12 +1226,18 @@ async function runWatch(options) {
           }
           if (paused) await removeFromSession(session);
           else if (!earlyApplied) await applyToSession(session, loadedPayload.payload);
+          const themeBinding = paused ? null : await createThemeBinding(target.id, session);
           sessions.set(target.id, session);
+          if (themeBinding) {
+            themeBindings.set(target.id, themeBinding);
+            await refreshThemeBinding(target.id, { force: true });
+          }
           if (earlyScriptId) earlyScripts.set(target.id, earlyScriptId);
           targetFailures.delete(target.id);
           console.log(`[dream-skin] injected target ${target.id}`);
         } catch (error) {
           await removeEarlyPayload(session, earlyScriptId);
+          await disposeThemeBinding(target.id);
           fallbackTargets.delete(target.id);
           fallbackListeners.delete(target.id);
           session?.close();
@@ -971,6 +1249,7 @@ async function runWatch(options) {
     }
   } finally {
     identityAnchor.close();
+    await disposeThemeSwitching();
     for (const [id, session] of sessions) {
       await removeEarlyPayload(session, earlyScripts.get(id));
       session.close();

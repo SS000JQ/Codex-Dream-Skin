@@ -167,5 +167,37 @@ assert.match(source, /if \(!fallbackTargets\.get\(id\)\) return;/,
   "Fallback listeners must stay inert after a successful early registration.");
 assert.match(source, /Page\.removeScriptToEvaluateOnNewDocument/,
   "Watcher shutdown and theme refresh must unregister persistent Page scripts.");
+assert.match(source, /Page\.getFrameTree/,
+  "The CDP session must identify the target's main frame before authorizing binding calls.");
+assert.match(source, /context\.auxData\?\.frameId === this\.mainFrameId/,
+  "Child-frame default worlds must never replace the authorized main-frame execution context.");
+
+const watchStart = source.indexOf("async function runWatch(options)");
+const watchEnd = source.indexOf("if (path.resolve(process.argv[1]", watchStart);
+const watchSource = source.slice(watchStart, watchEnd);
+const bindingFactory = watchSource.indexOf("const createThemeBinding = async");
+const factoryProbe = watchSource.indexOf("await probeSession(session)", bindingFactory);
+const bindingAttach = watchSource.indexOf("return attachThemeSwitchBinding", factoryProbe);
+const verifiedProbe = watchSource.indexOf("if (!probe?.codex)");
+const verifiedBindingCreation = watchSource.indexOf(
+  "await createThemeBinding(target.id, session)", verifiedProbe);
+const sessionExposure = watchSource.indexOf("sessions.set(target.id, session)", verifiedBindingCreation);
+assert.ok(watchStart >= 0 && bindingFactory >= 0 && factoryProbe > bindingFactory &&
+  bindingAttach > factoryProbe && verifiedProbe >= 0 &&
+  verifiedBindingCreation > verifiedProbe && sessionExposure > verifiedBindingCreation,
+"The theme binding must attach only after Codex shell verification and before exposing the session.");
+assert.match(source,
+  /function managedThemeCatalogContext\(themeDir\)[\s\S]*path\.basename\([^)]*\)[\s\S]*active-theme/,
+  "Watch mode must restrict the catalog service to the managed active-theme directory.");
+assert.match(watchSource, /managedThemeCatalogContext\(options\.themeDir\)/,
+  "Only watch mode may derive managed theme catalog authority.");
+assert.match(watchSource, /createThemeCatalogService/,
+  "Watch mode must create the managed theme catalog service.");
+assert.match(watchSource, /themeBinding[\s\S]*\.dispose\(\)/,
+  "Pause, target removal, and shutdown must dispose restricted binding state.");
+const oneShotStart = source.indexOf("async function runOneShot(options)");
+const oneShotSource = source.slice(oneShotStart, watchStart);
+assert.doesNotMatch(oneShotSource, /attachThemeSwitchBinding|Runtime\.addBinding/,
+  "One-shot, verify, and remove modes must never register the theme binding.");
 
 console.log("PASS: Windows early injection is shell-guarded, generation-safe, ordered before probing, and fallback-scoped.");
