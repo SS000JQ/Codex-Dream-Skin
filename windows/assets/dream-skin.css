@@ -687,6 +687,7 @@ html.codex-dream-skin.dream-art-wide main.main-surface
 .codex-dream-skin #codex-dream-theme-switcher {
   min-height: 32px;
   max-width: min(240px, 28vw);
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -788,7 +789,13 @@ html.codex-dream-skin.dream-art-wide main.main-surface
   gap: 9px;
 }
 
+.codex-dream-skin .dream-theme-grid-item {
+  min-width: 0;
+  display: flex;
+}
+
 .codex-dream-skin .dream-theme-card {
+  width: 100%;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

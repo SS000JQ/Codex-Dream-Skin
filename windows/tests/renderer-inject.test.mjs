@@ -22,6 +22,9 @@ function createFixture({
   utilityPresent = false,
   helpPresent = true,
   helpDirectBody = false,
+  nestedHelp = false,
+  toolbarRect = null,
+  helpRect = null,
   viewportWidth = 1280,
   shellAppearance = "dark",
   computedColorScheme = "",
@@ -36,6 +39,7 @@ function createFixture({
   const observers = [];
   const listenerRegistrations = [];
   const documentListeners = new Map();
+  const windowListeners = new Map();
   const timeouts = new Map();
   const clearedTimeouts = [];
   let objectUrlCount = 0;
@@ -211,11 +215,25 @@ function createFixture({
   shellMain._rect = { left: 290, top: 36, width: 990, height: 784 };
   const topToolbar = new FixtureElement("nav");
   topToolbar.classList.add("fixture-help-toolbar");
-  topToolbar._rect = { left: 300, top: 0, width: 700, height: 36 };
+  topToolbar._rect = toolbarRect ?? { left: 280, top: 0, width: 820, height: 36 };
   const helpButton = new FixtureElement("button");
   helpButton.textContent = "Help";
-  helpButton._rect = { left: 720, top: 2, width: 56, height: 32 };
-  if (helpPresent && !helpDirectBody) topToolbar.appendChild(helpButton);
+  helpButton._rect = helpRect ?? { left: 720, top: 2, width: 56, height: 32 };
+  const helpWrapper = new FixtureElement("div");
+  helpWrapper._rect = {
+    left: helpButton._rect.left - 8,
+    top: helpButton._rect.top - 1,
+    width: helpButton._rect.width + 16,
+    height: helpButton._rect.height + 2,
+  };
+  if (helpPresent && !helpDirectBody) {
+    if (nestedHelp) {
+      helpWrapper.appendChild(helpButton);
+      topToolbar.appendChild(helpWrapper);
+    } else {
+      topToolbar.appendChild(helpButton);
+    }
+  }
   body.appendChild(topToolbar);
   if (helpPresent && helpDirectBody) body.appendChild(helpButton);
   const routeClasses = new Set();
@@ -308,12 +326,29 @@ function createFixture({
   body.parentElement = document;
   document.contains = (candidate) => candidate === document || body.contains(candidate) || root.contains(candidate);
   document.dispatchEvent = document.dispatchEvent.bind(document);
-  const context = {
-    window: {
-      innerWidth: viewportWidth,
-      innerHeight: 820,
-      matchMedia() { return { matches: osAppearance === "dark" }; },
+  const fixtureWindow = {
+    innerWidth: viewportWidth,
+    innerHeight: 820,
+    matchMedia() { return { matches: osAppearance === "dark" }; },
+    addEventListener(type, listener) {
+      listenerRegistrations.push({ target: fixtureWindow, type, listener });
+      const listeners = windowListeners.get(type) ?? [];
+      listeners.push(listener);
+      windowListeners.set(type, listeners);
     },
+    removeEventListener(type, listener) {
+      const listeners = windowListeners.get(type) ?? [];
+      windowListeners.set(type, listeners.filter((candidate) => candidate !== listener));
+    },
+    dispatchEvent(event) {
+      event.target ??= fixtureWindow;
+      event.currentTarget = fixtureWindow;
+      for (const listener of [...(windowListeners.get(event.type) ?? [])]) listener.call(fixtureWindow, event);
+      return !event.defaultPrevented;
+    },
+  };
+  const context = {
+    window: fixtureWindow,
     document,
     MutationObserver: class {
       constructor(callback) {
@@ -380,10 +415,16 @@ function createFixture({
     routeClasses,
     utilityClasses,
     helpButton,
+    helpWrapper,
     topToolbar,
     listenerRegistrations,
     clearedTimeouts,
     documentListenerCount(type) { return (documentListeners.get(type) ?? []).length; },
+    windowListenerCount(type) { return (windowListeners.get(type) ?? []).length; },
+    setViewportWidth(value) { fixtureWindow.innerWidth = value; },
+    dispatchWindow(type) {
+      return fixtureWindow.dispatchEvent({ type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+    },
     dispatch(target, type, options = {}) {
       const event = {
         type,
@@ -750,7 +791,7 @@ assert.ok(switcher.topToolbar.children.indexOf(capsule) > switcher.topToolbar.ch
   "The capsule belongs beside the Help control.");
 assert.equal(capsule.tagName, "BUTTON");
 assert.equal(capsule.getAttribute("type"), "button");
-assert.equal(capsule.getAttribute("aria-haspopup"), "menu");
+assert.equal(capsule.getAttribute("aria-haspopup"), "dialog");
 assert.equal(capsule.getAttribute("aria-expanded"), "false");
 assert.ok(capsule.querySelector("svg"), "The capsule uses an inline sparkle SVG.");
 assert.equal(capsule.querySelector("svg").getAttribute("aria-hidden"), "true");
@@ -762,9 +803,14 @@ switcher.dispatch(capsule, "click");
 assert.equal(capsule.getAttribute("aria-expanded"), "true");
 const themeMenu = switcher.nodes.get("codex-dream-theme-menu");
 assert.ok(themeMenu, "Clicking the capsule opens the theme menu.");
-assert.equal(themeMenu.getAttribute("role"), "menu");
+assert.equal(themeMenu.getAttribute("role"), "dialog");
+assert.equal(themeMenu.getAttribute("aria-modal"), "false");
 assert.equal(themeMenu.querySelectorAll(".dream-theme-card").length, 3);
-assert.ok(themeMenu.querySelector(".dream-theme-grid"));
+assert.equal(themeMenu.querySelector(".dream-theme-grid").getAttribute("role"), "list");
+assert.equal(themeMenu.querySelectorAll(".dream-theme-grid-item").length, 3);
+assert.equal(themeMenu.querySelectorAll(".dream-theme-grid-item")[0].getAttribute("role"), "listitem");
+assert.equal(themeCard(switcher, "ice-sea-starlight").getAttribute("role"), null,
+  "Cards retain native button semantics instead of claiming composite menu semantics.");
 assert.equal(switcher.documentListenerCount("pointerdown"), 1,
   "The outside pointer listener exists only while the menu is open.");
 assert.equal(themeCard(switcher, "ice-sea-starlight").getAttribute("aria-current"), "true");
@@ -844,6 +890,24 @@ assert.ok(narrowCapsule.querySelector("svg"));
 assert.ok(narrowCapsule.querySelector(".dream-theme-switcher-label"));
 assert.ok(narrowCapsule.querySelector(".dream-theme-switcher-chevron"));
 
+const responsiveSwitcher = createFixture({ shellPresent: true, viewportWidth: 1280 });
+vm.runInNewContext(payload, responsiveSwitcher.context);
+const responsiveState = responsiveSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__;
+const responsiveCapsule = responsiveSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(responsiveSwitcher.windowListenerCount("resize"), 1,
+  "A single lifecycle-scoped resize listener keeps compact state current.");
+responsiveSwitcher.setViewportWidth(760);
+responsiveSwitcher.dispatchWindow("resize");
+assert.equal(responsiveCapsule.classList.contains("dream-theme-switcher-compact"), true,
+  "A live wide-to-narrow resize enables compact mode immediately.");
+responsiveSwitcher.setViewportWidth(1180);
+responsiveSwitcher.dispatchWindow("resize");
+assert.equal(responsiveCapsule.classList.contains("dream-theme-switcher-compact"), false,
+  "A live narrow-to-wide resize restores the full capsule immediately.");
+assert.equal(responsiveState.cleanup(), true);
+assert.equal(responsiveSwitcher.windowListenerCount("resize"), 0,
+  "Cleanup removes the resize listener.");
+
 const fallbackSwitcher = createFixture({ shellPresent: true, helpPresent: false });
 vm.runInNewContext(payload, fallbackSwitcher.context);
 const fallbackCapsule = fallbackSwitcher.nodes.get("codex-dream-theme-switcher");
@@ -859,6 +923,62 @@ assert.equal(uncontainedHelpCapsule.classList.contains("dream-theme-switcher-fal
   "A Help control without a conservative toolbar ancestor must use the safe fallback.");
 assert.equal(uncontainedHelpCapsule.style.right, "152px");
 
+const nestedHelpSwitcher = createFixture({ shellPresent: true, nestedHelp: true });
+vm.runInNewContext(payload, nestedHelpSwitcher.context);
+const nestedHelpCapsule = nestedHelpSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(nestedHelpCapsule.parentElement, nestedHelpSwitcher.topToolbar,
+  "A button-sized Help wrapper is skipped in favor of the credible top toolbar.");
+assert.notEqual(nestedHelpCapsule.parentElement, nestedHelpSwitcher.helpWrapper);
+const nestedToolbarRect = nestedHelpSwitcher.topToolbar.getBoundingClientRect();
+const nestedHelpRect = nestedHelpSwitcher.helpButton.getBoundingClientRect();
+assert.ok(Math.min(nestedToolbarRect.right, nestedHelpSwitcher.context.window.innerWidth - 152) -
+  nestedHelpRect.right >= 250,
+  "Accepted toolbar geometry leaves capsule space before native Windows controls.");
+
+const unsafeToolbarSwitcher = createFixture({
+  shellPresent: true,
+  nestedHelp: true,
+  toolbarRect: { left: 880, top: 0, width: 350, height: 36 },
+  helpRect: { left: 1010, top: 2, width: 56, height: 32 },
+});
+vm.runInNewContext(payload, unsafeToolbarSwitcher.context);
+const unsafeToolbarCapsule = unsafeToolbarSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(unsafeToolbarCapsule.parentElement, unsafeToolbarSwitcher.context.document.body,
+  "A top row without proven free space must use the safe fallback.");
+assert.equal(unsafeToolbarCapsule.classList.contains("dream-theme-switcher-fallback"), true);
+assert.equal(unsafeToolbarCapsule.style.right, "152px");
+
+const tightToolbarSwitcher = createFixture({
+  shellPresent: true,
+  nestedHelp: true,
+  toolbarRect: { left: 300, top: 0, width: 820, height: 36 },
+  helpRect: { left: 819, top: 2, width: 56, height: 32 },
+});
+vm.runInNewContext(payload, tightToolbarSwitcher.context);
+const tightToolbarCapsule = tightToolbarSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(tightToolbarCapsule.classList.contains("dream-theme-switcher-fallback"), true,
+  "Toolbar placement requires the full 240px capsule border box plus its safe gap.");
+
+const leftEdgeMenu = createFixture({ shellPresent: true, helpPresent: false, viewportWidth: 1280 });
+vm.runInNewContext(payload, leftEdgeMenu.context);
+leftEdgeMenu.context.window.__CODEX_DREAM_SKIN_STATE__.setThemeCatalog(themeCatalog);
+leftEdgeMenu.nodes.get("codex-dream-theme-switcher")._rect = { left: 4, top: 3, width: 32, height: 32 };
+leftEdgeMenu.context.window.__CODEX_DREAM_SKIN_STATE__.openThemeMenu();
+const leftEdgePosition = Number.parseFloat(leftEdgeMenu.nodes.get("codex-dream-theme-menu").style.left);
+const wideMenuWidth = 300;
+assert.ok(leftEdgePosition >= 12, "A left-edge capsule cannot push the menu beyond the viewport.");
+assert.ok(leftEdgePosition + wideMenuWidth <= leftEdgeMenu.context.window.innerWidth - 12);
+
+const rightEdgeMenu = createFixture({ shellPresent: true, helpPresent: false, viewportWidth: 1280 });
+vm.runInNewContext(payload, rightEdgeMenu.context);
+rightEdgeMenu.context.window.__CODEX_DREAM_SKIN_STATE__.setThemeCatalog(themeCatalog);
+rightEdgeMenu.nodes.get("codex-dream-theme-switcher")._rect = { left: 1260, top: 3, width: 36, height: 32 };
+rightEdgeMenu.context.window.__CODEX_DREAM_SKIN_STATE__.openThemeMenu();
+const rightEdgePosition = Number.parseFloat(rightEdgeMenu.nodes.get("codex-dream-theme-menu").style.left);
+assert.ok(rightEdgePosition >= 12);
+assert.ok(rightEdgePosition + wideMenuWidth <= rightEdgeMenu.context.window.innerWidth - 12,
+  "A right-edge capsule cannot push the menu beyond the viewport.");
+
 const repeatedSwitcher = createFixture({ shellPresent: true });
 vm.runInNewContext(payload, repeatedSwitcher.context);
 const repeatedFirstState = repeatedSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__;
@@ -868,6 +988,8 @@ vm.runInNewContext(payload, repeatedSwitcher.context);
 assert.equal(repeatedSwitcher.context.document.querySelectorAll("#codex-dream-theme-switcher").length, 1);
 assert.equal(repeatedSwitcher.context.document.querySelectorAll("#codex-dream-theme-menu").length, 0);
 assert.equal(repeatedSwitcher.documentListenerCount("pointerdown"), 0);
+assert.equal(repeatedSwitcher.windowListenerCount("resize"), 1,
+  "Reinjection replaces rather than duplicates the resize listener.");
 assert.equal(repeatedFirstState.setThemeCatalog, undefined,
   "Reinjection removes stale renderer callbacks.");
 
@@ -889,6 +1011,7 @@ assert.equal(cleanupState.cleanup(), true);
 assert.equal(cleanupSwitcher.nodes.has("codex-dream-theme-switcher"), false);
 assert.equal(cleanupSwitcher.nodes.has("codex-dream-theme-menu"), false);
 assert.equal(cleanupSwitcher.documentListenerCount("pointerdown"), 0);
+assert.equal(cleanupSwitcher.windowListenerCount("resize"), 0);
 assert.equal(cleanupSwitcher.pendingTimeoutCount(500), 0);
 assert.equal(cleanupSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__, undefined);
 assert.equal(cleanupState.setThemeCatalog, undefined);
@@ -898,7 +1021,8 @@ vm.runInNewContext(payload, auxiliarySwitcher.context);
 assert.equal(auxiliarySwitcher.nodes.has("codex-dream-theme-switcher"), false,
   "Auxiliary windows never receive the switcher.");
 
-for (const fixture of [switcher, failedSwitch, narrowSwitcher, fallbackSwitcher, repeatedSwitcher,
+for (const fixture of [switcher, failedSwitch, narrowSwitcher, responsiveSwitcher, fallbackSwitcher,
+  nestedHelpSwitcher, unsafeToolbarSwitcher, leftEdgeMenu, rightEdgeMenu, repeatedSwitcher,
   cleanupSwitcher, auxiliarySwitcher]) {
   assert.equal(fixture.listenerRegistrations.some(({ type }) => type === "keydown"), false,
     "The renderer UI must not register a keyboard listener.");
@@ -911,6 +1035,7 @@ const switcherCss = await fs.readFile(path.join(windowsRoot, "assets", "dream-sk
 assert.match(switcherCss, /\.codex-dream-skin\s+#codex-dream-theme-switcher\s*\{/);
 assert.match(switcherCss, /min-height:\s*32px/);
 assert.match(switcherCss, /border-radius:\s*999px/);
+assert.match(switcherCss, /#codex-dream-theme-switcher\s*\{[^}]*box-sizing:\s*border-box/s);
 assert.match(switcherCss, /#codex-dream-theme-menu\s*\{[^}]*width:\s*min\(300px,\s*calc\(100vw\s*-\s*24px\)\)/s);
 assert.match(switcherCss, /\.dream-theme-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
 assert.match(switcherCss, /\.dream-theme-card\[disabled\]\s*\{[^}]*filter:\s*grayscale\(1\)[^}]*opacity:\s*\.52/s);
