@@ -366,10 +366,10 @@
     return !rect || (rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.right >= 0);
   };
 
-  const findHelpToolbar = () => {
+  const findHelpPlacement = () => {
     const controls = document.querySelectorAll('button, [role="button"], [role="menuitem"]');
     const help = [...controls].find(isVisibleHelpControl);
-    if (!help) return null;
+    if (!help) return { toolbar: null, helpRect: null };
     const helpRect = help.getBoundingClientRect?.();
     let candidate = help.parentElement;
     while (candidate && candidate !== document.body && candidate !== document.documentElement) {
@@ -381,11 +381,11 @@
         rect.left <= helpRect.left && rect.right >= helpRect.right &&
         safeRight - helpRect.right >= 250;
       if (credibleTopToolbar) {
-        return candidate;
+        return { toolbar: candidate, helpRect };
       }
       candidate = candidate.parentElement;
     }
-    return null;
+    return { toolbar: null, helpRect };
   };
 
   const removeOutsideThemeListener = () => {
@@ -426,7 +426,31 @@
     const label = capsule.querySelector?.(".dream-theme-switcher-label");
     if (label) label.textContent = name;
     capsule.setAttribute("aria-label", `Switch theme. Current theme: ${name}`);
-    capsule.classList.toggle("dream-theme-switcher-compact", window.innerWidth < 900);
+    const forcedCompact = capsule.dataset.dreamForceCompact === "true";
+    capsule.classList.toggle("dream-theme-switcher-compact", forcedCompact || window.innerWidth < 900);
+  };
+
+  const positionFallbackCapsule = (capsule, helpRect) => {
+    capsule.classList.add("dream-theme-switcher-fallback");
+    capsule.style.left = "";
+    capsule.style.right = "152px";
+    capsule.dataset.dreamForceCompact = helpRect ? "true" : "false";
+    if (!helpRect) return true;
+
+    const viewportWidth = Number(window.innerWidth) || 0;
+    const controlsLeft = viewportWidth - 152;
+    const compactWidth = 34;
+    const gap = 8;
+    const rightSlotLeft = controlsLeft - compactWidth;
+    if (rightSlotLeft >= helpRect.right + gap) return true;
+
+    const leftSlot = helpRect.left - gap - compactWidth;
+    if (leftSlot >= 12) {
+      capsule.style.left = `${leftSlot}px`;
+      capsule.style.right = "auto";
+      return true;
+    }
+    return false;
   };
 
   const renderThemeMenu = () => {
@@ -595,7 +619,8 @@
 
   const ensureThemeSwitcher = () => {
     let capsule = document.getElementById(THEME_SWITCHER_ID);
-    const toolbar = findHelpToolbar();
+    const placement = findHelpPlacement();
+    const toolbar = placement.toolbar;
     const parent = toolbar || document.body;
     if (!capsule || capsule.parentElement !== parent) {
       capsule?.remove();
@@ -604,10 +629,6 @@
       capsule.setAttribute("type", "button");
       capsule.setAttribute("aria-haspopup", "dialog");
       capsule.setAttribute("aria-expanded", themeMenuOpen ? "true" : "false");
-      if (!toolbar) {
-        capsule.classList.add("dream-theme-switcher-fallback");
-        capsule.style.right = "152px";
-      }
       capsule.appendChild(createSparkleIcon());
       const label = document.createElement("span");
       label.classList.add("dream-theme-switcher-label");
@@ -634,11 +655,16 @@
       });
       parent.appendChild(capsule);
     }
+    if (!toolbar && !positionFallbackCapsule(capsule, placement.helpRect)) {
+      capsule.remove();
+      closeThemeMenu();
+      return;
+    }
     updateThemeCapsule();
     const state = window[STATE_KEY];
     if (state && !state.themeResizeHandler) {
       state.themeResizeHandler = () => {
-        updateThemeCapsule();
+        ensureThemeSwitcher();
         renderThemeMenu();
       };
       window.addEventListener("resize", state.themeResizeHandler);
