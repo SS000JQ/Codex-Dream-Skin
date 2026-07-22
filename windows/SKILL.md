@@ -11,8 +11,8 @@ Apply a reversible renderer skin through Chromium DevTools Protocol while launch
 
 1. Install Node.js 22 or newer, close Codex, then run `scripts/install-dream-skin.ps1` once to preserve the user's native appearance settings, seed the Arina Hashimoto theme, and create launch/restore/tray shortcuts.
 2. Run `scripts/start-dream-skin.ps1`. The shortcut asks before restarting an already-open Codex app; CLI callers must explicitly add `-RestartExisting`.
-3. Run `scripts/verify-dream-skin.ps1 -ScreenshotPath <absolute-path>` after launch. Treat a missing continuous wallpaper, home shell, native composer, sidebar layer, or injection marker as failure. The native suggestion count is responsive and may be two to four.
-4. Inspect the screenshot against `references/qa-inventory.md`. Verify both the home screen and a normal task before signing off.
+3. Run `scripts/verify-dream-skin.ps1 -ScreenshotPath <absolute-path>` after launch. Treat a missing continuous wallpaper, home shell, native composer, sidebar layer, injection marker, theme-switcher capsule, catalog cards, active theme ID, or ready switch binding as failure. The JSON result includes `themeSwitcherPresent`, `themeSwitcherCompact`, `themeCardCount`, `activeThemeId`, and `themeSwitcherBindingReady`; the native suggestion count remains responsive and may be two to four.
+4. Inspect the screenshot against `references/qa-inventory.md`. Verify both the home screen and a normal task, wide and narrow capsule layouts, the two-column catalog in light and dark appearance, and valid/unavailable theme cards before signing off.
 5. Run `scripts/restore-dream-skin.ps1` to remove the live skin, close the saved CDP session, and reopen Codex normally. Add `-RestoreBaseTheme` to restore only saved appearance keys, `-RecoverConfigBackup` for explicit byte-for-byte recovery of a damaged config, or `-Uninstall` to delete shortcuts. A completed config restore archives that install's backup so a later install captures a fresh baseline.
 
 ## Guardrails
@@ -23,11 +23,13 @@ Apply a reversible renderer skin through Chromium DevTools Protocol while launch
 - `appearance: auto` follows the native computed `color-scheme` first and the system appearance only as a fallback. Image brightness may tune color and composition, but must not flip the user's shell mode; explicit `light` and `dark` remain authoritative.
 - Attach the "选择项目" treatment to Codex's real project-selector toolbar and keep the current project button clickable; never draw a disconnected replacement.
 - Keep decorative layers `pointer-events: none` and keep real buttons, navigation, and composer above them.
+- Use the in-window theme switcher only with mouse interactions. Do not register a switcher `keydown` listener, global shortcut, or keyboard interception. Rapid clicks remain serialized, unavailable cards stay disabled, and tray switching through **已保存主题** remains the fallback when the in-window binding is unavailable.
 - On app updates, rerun install and launch; the scripts discover the current Appx package dynamically. Saved paths are never trusted for process control unless they still match a registered package identity.
 - The default launcher scans for a free port when `9335` is occupied. An explicitly requested occupied port fails closed.
 - Keep the injection daemon running for navigation/reload resilience. Its state and logs live under `%LOCALAPPDATA%\CodexDreamSkin`.
 - The watcher registers a generation-checked early payload for connected renderers so reload/navigation can paint the skin before the normal load-event fallback; unsupported CDP targets fall back safely.
 - The active theme, saved themes, imported images, pause marker, and tray controls live under `%LOCALAPPDATA%\CodexDreamSkin`. Reject empty or over-16 MB images before copying or encoding them.
+- Cached 320×180 theme previews live under `%LOCALAPPDATA%\CodexDreamSkin\theme-thumbnails\v1`; source fingerprint or cache schema changes invalidate them. Never write generated previews into a theme package or expose cache/source paths to the renderer.
 - Every managed-store write rejects junctions and other reparse points in every existing path component. Imports also use the bundled Node metadata parser before copying to reject dimensions above 16384px or 50MP.
 - CDP targets must use a same-port loopback WebSocket, belong to the current Store package, retain the launch-time Browser ID, and expose expected Codex renderer markers.
 - Loopback prevents LAN exposure, but Chromium CDP has no same-user authentication. Run only trusted local software while the skin is active, and use restore to close the debug session when it is no longer needed.
@@ -38,6 +40,9 @@ Apply a reversible renderer skin through Chromium DevTools Protocol while launch
 
 ```powershell
 powershell -NoProfile -File tests\run-tests.ps1
+node tests\theme-catalog.test.mjs
+node tests\theme-binding.test.mjs
+node tests\renderer-inject.test.mjs
 node --check scripts\injector.mjs
 node --check assets\renderer-inject.js
 ```
@@ -52,6 +57,8 @@ node --check assets\renderer-inject.js
 - `assets/dream-reference.jpg`: pure 2560 × 1440 Arina Hashimoto wallpaper seeded as the default and as a saved theme; it contains no Codex UI.
 - `assets/theme.json`: shared adaptive theme contract for the seeded preset.
 - `scripts/theme-windows.ps1`: persistent active/saved theme store, safe image import, pause state, and preset seeding.
+- `scripts/theme-catalog.mjs`: validated managed-theme enumeration, appearance-aware thumbnail caching, and serialized switch requests.
+- `scripts/theme-switch-windows.ps1`: exact-ID managed theme revalidation and atomic publication helper.
 - `scripts/tray-dream-skin.ps1`: Windows Forms tray for apply, pause, import, save, switch, and complete restore.
 - `references/qa-inventory.md`: required functional and visual signoff coverage.
 - `references/runtime-notes.md`: troubleshooting and update behavior.

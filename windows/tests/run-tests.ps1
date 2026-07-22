@@ -791,18 +791,65 @@ try {
   }
 
   $rendererSource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'assets\renderer-inject.js')
-  foreach ($requiredRendererBehavior in @('dream-home-utility', 'artMetadata', 'detectShellAppearance')) {
+  foreach ($requiredRendererBehavior in @(
+    'dream-home-utility', 'artMetadata', 'detectShellAppearance',
+    'codex-dream-theme-switcher', 'codex-dream-theme-menu', 'setThemeCatalog',
+    'resolveThemeSwitch', 'openThemeMenu', 'closeThemeMenu'
+  )) {
     if (-not $rendererSource.Contains($requiredRendererBehavior)) {
       throw "Renderer adaptive behavior is missing: $requiredRendererBehavior"
     }
   }
+  if ($rendererSource -match 'addEventListener\s*\(\s*["'']keydown["'']') {
+    throw 'Theme switcher must not register a keydown listener or intercept Codex keyboard input.'
+  }
   $injectorSource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'scripts\injector.mjs')
   foreach ($requiredInjectorBehavior in @(
     'MAX_ART_BYTES', 'createHash', 'readImageMetadata', '50MP safety limit', 'STRONG_THEME_AUDIT_MS',
-    'Page.addScriptToEvaluateOnNewDocument', 'Page.removeScriptToEvaluateOnNewDocument', 'earlyPayloadFor'
+    'Page.addScriptToEvaluateOnNewDocument', 'Page.removeScriptToEvaluateOnNewDocument', 'earlyPayloadFor',
+    'Runtime.addBinding', '__codexDreamSkinThemeSwitch', 'setThemeCatalog'
   )) {
     if (-not $injectorSource.Contains($requiredInjectorBehavior)) {
       throw "Injector theme safety is missing: $requiredInjectorBehavior"
+    }
+  }
+  $verifySource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'scripts\verify-dream-skin.ps1')
+  foreach ($requiredVerificationField in @(
+    'themeSwitcherPresent', 'themeSwitcherCompact', 'themeCardCount', 'activeThemeId',
+    'themeSwitcherBindingReady'
+  )) {
+    if (-not $verifySource.Contains($requiredVerificationField)) {
+      throw "Runtime theme-switcher verification is missing: $requiredVerificationField"
+    }
+  }
+  foreach ($requiredVerificationBehavior in @(
+    'Runtime.evaluate', '/json/version', 'codex-dream-theme-switcher',
+    '__codexDreamSkinThemeSwitch', 'setThemeCatalog', 'resolveThemeSwitch',
+    '$target.result.themeCardCount -gt 0'
+  )) {
+    if (-not $verifySource.Contains($requiredVerificationBehavior)) {
+      throw "Runtime theme-switcher verification behavior is missing: $requiredVerificationBehavior"
+    }
+  }
+  $verifyTokens = $null
+  $verifyParseErrors = $null
+  $null = [System.Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $Root 'scripts\verify-dream-skin.ps1'), [ref]$verifyTokens, [ref]$verifyParseErrors)
+  if ($verifyParseErrors.Count -ne 0) {
+    throw "Runtime verification script has PowerShell syntax errors: $($verifyParseErrors[0].Message)"
+  }
+  $catalogSource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'scripts\theme-catalog.mjs')
+  foreach ($requiredCatalogBehavior in @(
+    'theme-thumbnails', 'const CACHE_VERSION = "v1"', 'theme-switch-windows.ps1'
+  )) {
+    if (-not $catalogSource.Contains($requiredCatalogBehavior)) {
+      throw "Managed theme catalog behavior is missing: $requiredCatalogBehavior"
+    }
+  }
+  $switchHelperSource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'scripts\theme-switch-windows.ps1')
+  foreach ($requiredSwitchHelperBehavior in @('Use-DreamSkinSavedTheme', 'Theme ID is unknown or ambiguous.')) {
+    if (-not $switchHelperSource.Contains($requiredSwitchHelperBehavior)) {
+      throw "Managed theme switch helper behavior is missing: $requiredSwitchHelperBehavior"
     }
   }
   $themeSource = Read-DreamSkinUtf8File -Path (Join-Path $Root 'scripts\theme-windows.ps1')
@@ -824,6 +871,11 @@ try {
   }
 
   $node = Get-DreamSkinNodeRuntime
+  $probeMatch = [regex]::Match(
+    $verifySource, "\`$themeSwitcherProbe = @'\r?\n(?<probe>[\s\S]*?)\r?\n'@")
+  if (-not $probeMatch.Success) { throw 'Runtime theme-switcher Node probe source is missing.' }
+  $probeMatch.Groups['probe'].Value | & $node.Path --input-type=module --check -
+  if ($LASTEXITCODE -ne 0) { throw 'Runtime theme-switcher Node probe has syntax errors.' }
   & $node.Path (Join-Path $Root 'scripts\injector.mjs') --self-test *> $null
   if ($LASTEXITCODE -ne 0) { throw 'Injector CDP self-test failed.' }
   & $node.Path (Join-Path $Root 'scripts\injector.mjs') --check-payload *> $null

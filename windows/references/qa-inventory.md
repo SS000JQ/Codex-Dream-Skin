@@ -24,6 +24,12 @@
 - Config safety: Chinese project names, LF/CRLF choice, quoted target keys, table-header comments, and unrelated TOML sections survive install/selective restore; ambiguous target shapes fail unchanged, exact recovery keeps a copy of the replaced current file, and install refuses both registered and state-recorded old Codex processes.
 - Theme safety: empty/over-16 MB images, over-16384px/50MP dimensions, path escapes, symlinks/junctions, malformed JSON, and unsupported formats are rejected before payload construction.
 - Tray lifecycle: pause/resume reflects the clicked state, bundled Arina Hashimoto theme is present on first install, and complete restore terminates any separately launched tray before it can reapply the skin.
+- Theme-switcher layout: at a wide width, confirm the capsule sits beside the Help region and shows the sparkle icon, current theme name, and chevron. At a narrow width, confirm it compacts to the sparkle icon without overlapping menus or window controls.
+- Theme catalog: open the capsule with the mouse and confirm the popover stays within the viewport, scrolls internally, and uses a two-column grid. Valid cards show previews and can be clicked; a deliberately damaged managed theme remains visible as a disabled card marked “不可用”.
+- Appearance previews: in both light and dark Codex appearances, reopen the catalog and confirm adaptive themes use the matching light/dark homepage thumbnail while a single-image theme uses its safe fallback preview.
+- Mouse-only switching: hover cards without changing the active theme, then rapidly click cards and confirm only one request is accepted until it finishes. Clicking outside closes the menu; Codex keyboard input and shortcuts remain untouched, with no switcher `keydown` listener.
+- Managed-theme pass: switch without restarting through `桥本有菜`, `冰海星辉`, `暮光花迹`, and `晴风花语`, then repeat for any additional managed theme. Confirm the selected card updates promptly and the menu closes after the success delay.
+- Switcher cleanup: pause Dream Skin and confirm the capsule and menu are unavailable or removed. Resume and confirm one instance returns. Run live remove/restore and confirm the capsule, popover, document mouse handler, Runtime binding, timers, and renderer callbacks no longer remain.
 
 ## Visual checks
 
@@ -35,6 +41,7 @@
 
 - 1280x820 initial home: the declared focus stays in frame, the text-safe side remains readable, the real project utility row and composer form one coherent surface, and no horizontal scrolling appears.
 - Narrower window: accept Codex's native responsive card reduction or omission; no essential control is covered and wallpaper cropping preserves the focus/safe-area contract.
+- Theme switcher at 1280px and narrow widths: confirm the wide capsule and compact icon-only state respectively, then open the two-column popover and verify it never covers the window controls, native Help menu, composer, or scrollbar.
 - Normal task: the wallpaper is visibly quieter than home, messages keep high contrast, and composer does not overlap content.
 - Inspect the sidebar, header, wallpaper edges, native card labels when present, project utility row, composer controls, scrollbar, dialogs, and menus.
 - Reject black/transparent sidebar artifacts, clipped controls, duplicated/disconnected project labels, rasterized native controls, fake UI inside the wallpaper, weak contrast, or decorations intercepting clicks.
@@ -51,6 +58,7 @@
 
 ## Automated checks
 
-- `tests/run-tests.ps1`: strict UTF-8/no-BOM writes, UTF-16 rejection, LF/CRLF preservation, concurrent-write detection, exact backup/recovery, `[desktop]`-scoped restore, ambiguous TOML rejection, non-ASCII paths, Appx/state identity, argument quoting, theme seeding/import/save/switch/pause, byte/dimension limits, junction rejection, payload construction, Browser ID, loopback URL rejection, and renderer isolation for transparent auxiliary windows.
+- `tests/run-tests.ps1`: strict UTF-8/no-BOM writes, UTF-16 rejection, LF/CRLF preservation, concurrent-write detection, exact backup/recovery, `[desktop]`-scoped restore, ambiguous TOML rejection, non-ASCII paths, Appx/state identity, argument quoting, theme seeding/import/save/switch/pause, byte/dimension limits, junction rejection, payload construction, Browser ID, loopback URL rejection, renderer isolation for transparent auxiliary windows, theme-switcher source contracts, cache/helper wiring, and explicit rejection of a switcher `keydown` listener.
+- `scripts/verify-dream-skin.ps1`: each verified main renderer reports `themeSwitcherPresent`, `themeSwitcherCompact`, `themeCardCount`, `activeThemeId`, and `themeSwitcherBindingReady`; missing capsule, binding, catalog cards, or active theme fails verification.
 - `node --check` for the injector and renderer payload.
 - Live Windows signoff remains required for Store process ownership, restart consent, screenshot, and CDP closure.
