@@ -70,6 +70,7 @@ try {
   }
   if (-not $verificationStructured) {
     $verificationOutput | ForEach-Object { Write-Output $_ }
+    if ($verifyExitCode -eq 0) { $verifyExitCode = 2 }
   } else {
     $targetIds = @($verification.targets | ForEach-Object { "$($_.targetId)" })
     $themeSwitcherProbe = @'

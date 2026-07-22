@@ -60,6 +60,6 @@
 
 - `tests/run-tests.ps1`: strict UTF-8/no-BOM writes, UTF-16 rejection, LF/CRLF preservation, concurrent-write detection, exact backup/recovery, `[desktop]`-scoped restore, ambiguous TOML rejection, non-ASCII paths, Appx/state identity, argument quoting, theme seeding/import/save/switch/pause, byte/dimension limits, junction rejection, payload construction, Browser ID, loopback URL rejection, renderer isolation for transparent auxiliary windows, theme-switcher source contracts, cache/helper wiring, and explicit rejection of a switcher `keydown` listener.
 - `scripts/verify-dream-skin.ps1`: each verified main renderer reports `themeSwitcherPresent`, `themeSwitcherCompact`, `themeCardCount`, `activeThemeId`, and `themeSwitcherBindingReady`; missing capsule, binding, catalog cards, or active theme fails verification.
-- Mocked verifier orchestration covers structured exit `0` and exit `2`, malformed/`null` passthrough, duplicate target rejection, exact requested-target selection, and navigation between discovery and the second atomic Codex-shell probe.
+- Mocked verifier orchestration covers structured exit `0` and exit `2`, fail-closed malformed/`null`/empty/duplicate exit `0`, nonzero passthrough, exact requested-target selection, and navigation between discovery and the second atomic Codex-shell probe.
 - `node --check` for the injector and renderer payload.
 - Live Windows signoff remains required for Store process ownership, restart consent, screenshot, and CDP closure.

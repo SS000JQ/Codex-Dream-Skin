@@ -1017,6 +1017,27 @@ function Invoke-DreamSkinFakeNode {
     $duplicateFixture.Calls.Count -ne 1 -or -not @($duplicateFixture.Calls)[0].StartsWith('verify|')) {
     throw 'Duplicate structured target IDs were not rejected before the runtime probe.'
   }
+  $emptyTargetsVerificationJson = [ordered]@{ mode = 'verify'; targets = @() } |
+    ConvertTo-Json -Depth 4 -Compress
+  foreach ($invalidExitZeroOutput in @(
+    'not-json', 'null', $emptyTargetsVerificationJson, $duplicateVerificationJson
+  )) {
+    $invalidExitZeroFixture = Invoke-DreamSkinVerificationFixture `
+      -VerificationOutput $invalidExitZeroOutput -VerificationExitCode 0
+    if ($invalidExitZeroFixture.ExitCode -ne 2 -or
+      $invalidExitZeroFixture.Output -cne $invalidExitZeroOutput -or
+      $invalidExitZeroFixture.Calls.Count -ne 1 -or
+      -not @($invalidExitZeroFixture.Calls)[0].StartsWith('verify|')) {
+      throw "Invalid exit-0 verification output failed open: $invalidExitZeroOutput"
+    }
+  }
+  $invalidNonzeroFixture = Invoke-DreamSkinVerificationFixture `
+    -VerificationOutput 'not-json' -VerificationExitCode 7
+  if ($invalidNonzeroFixture.ExitCode -ne 7 -or $invalidNonzeroFixture.Output -cne 'not-json' -or
+    $invalidNonzeroFixture.Calls.Count -ne 1 -or
+    -not @($invalidNonzeroFixture.Calls)[0].StartsWith('verify|')) {
+    throw 'Invalid nonzero verification output did not preserve its original exit code.'
+  }
 
   $mockedCdpPrelude = @'
 import vm from "node:vm";
