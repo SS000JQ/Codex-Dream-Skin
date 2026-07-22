@@ -43,13 +43,39 @@ try {
   if ($ScreenshotPath) { $arguments += @('--screenshot', $ScreenshotPath) }
   $verificationOutput = @(& $node.Path @arguments)
   $verifyExitCode = $LASTEXITCODE
-  if ($verifyExitCode -ne 0) {
+  $verification = $null
+  $verificationStructured = $false
+  try {
+    $candidate = ($verificationOutput -join "`n") | ConvertFrom-Json
+    $candidateTargets = @($candidate.targets)
+    $validatedTargetIds = New-Object 'System.Collections.Generic.List[string]'
+    $verificationStructured = $null -ne $candidate -and $candidate.mode -ceq 'verify' -and
+      $candidate.targets -is [System.Array] -and $candidateTargets.Count -gt 0
+    if ($verificationStructured) {
+      foreach ($candidateTarget in $candidateTargets) {
+        $candidateId = "$($candidateTarget.targetId)"
+        if ($null -eq $candidateTarget -or $candidateId -cnotmatch '^[A-Za-z0-9._-]{1,200}$' -or
+          $validatedTargetIds.Contains($candidateId) -or $null -eq $candidateTarget.result -or
+          -not ($candidateTarget.result.PSObject.Properties.Name -ccontains 'pass') -or
+          -not ($candidateTarget.result.pass -is [bool])) {
+          $verificationStructured = $false
+          break
+        }
+        $validatedTargetIds.Add($candidateId)
+      }
+    }
+    if ($verificationStructured) { $verification = $candidate }
+  } catch {
+    $verificationStructured = $false
+  }
+  if (-not $verificationStructured) {
     $verificationOutput | ForEach-Object { Write-Output $_ }
   } else {
-    $verification = ($verificationOutput -join "`n") | ConvertFrom-Json
     $targetIds = @($verification.targets | ForEach-Object { "$($_.targetId)" })
     $themeSwitcherProbe = @'
-const [portValue, browserId, timeoutValue, ...targetIds] = process.argv.slice(1);
+const probeArguments = process.argv[1]?.startsWith("data:text/javascript;base64,")
+  ? process.argv.slice(2) : process.argv.slice(1);
+const [portValue, browserId, timeoutValue, ...targetIds] = probeArguments;
 const port = Number(portValue);
 const timeoutMs = Number(timeoutValue);
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
@@ -110,6 +136,24 @@ async function evaluate(target, expression) {
 }
 
 const expression = `(() => {
+  const markers = {
+    shell: Boolean(document.querySelector("main.main-surface")),
+    sidebar: Boolean(document.querySelector("aside.app-shell-left-panel")),
+    composer: Boolean(document.querySelector(".composer-surface-chrome")),
+    main: Boolean(document.querySelector('[role="main"]')),
+  };
+  const codexShellVerified = location.protocol === "app:" && markers.shell && markers.sidebar &&
+    (markers.composer || markers.main);
+  if (!codexShellVerified) {
+    return {
+      codexShellVerified: false,
+      themeSwitcherPresent: false,
+      themeSwitcherCompact: false,
+      themeCardCount: 0,
+      activeThemeId: null,
+      themeSwitcherBindingReady: false,
+    };
+  }
   const state = window.__CODEX_DREAM_SKIN_STATE__;
   const capsule = document.getElementById("codex-dream-theme-switcher");
   const menuWasOpen = Boolean(document.getElementById("codex-dream-theme-menu"));
@@ -118,6 +162,7 @@ const expression = `(() => {
   const cards = menu ? [...menu.querySelectorAll(".dream-theme-card")] : [];
   const active = cards.find((card) => card.getAttribute("aria-current") === "true") ?? null;
   const result = {
+    codexShellVerified: true,
     themeSwitcherPresent: Boolean(capsule),
     themeSwitcherCompact: Boolean(capsule?.classList.contains("dream-theme-switcher-compact")),
     themeCardCount: cards.length,
@@ -153,7 +198,7 @@ for (const targetId of targetIds) {
     try {
       lastResult = await evaluate(target, expression);
       lastError = null;
-      if (lastResult?.themeSwitcherPresent && lastResult.themeSwitcherBindingReady &&
+      if (lastResult?.codexShellVerified && lastResult.themeSwitcherPresent && lastResult.themeSwitcherBindingReady &&
           lastResult.themeCardCount > 0 && typeof lastResult.activeThemeId === "string") break;
     } catch (error) {
       lastError = error;
@@ -165,7 +210,10 @@ for (const targetId of targetIds) {
 }
 console.log(JSON.stringify(results));
 '@
-    $probeArguments = @('--input-type=module', '-e', $themeSwitcherProbe, "$Port", $cdpIdentity.BrowserId, '30000') + $targetIds
+    $probeDataUrl = 'data:text/javascript;base64,' + [Convert]::ToBase64String(
+      [System.Text.Encoding]::UTF8.GetBytes($themeSwitcherProbe))
+    $probeArguments = @('--input-type=module', '-e', 'import(process.argv[1])', $probeDataUrl,
+      "$Port", $cdpIdentity.BrowserId, '30000') + $targetIds
     $probeOutput = @(& $node.Path @probeArguments)
     if ($LASTEXITCODE -ne 0) { throw 'Theme switcher runtime probe failed.' }
     $switcherResults = @(($probeOutput -join "`n") | ConvertFrom-Json)
@@ -179,7 +227,8 @@ console.log(JSON.stringify(results));
         Add-Member -InputObject $target.result -NotePropertyName $field `
           -NotePropertyValue $switcher[0].$field -Force
       }
-      $target.result.pass = [bool]($target.result.pass -and $target.result.themeSwitcherPresent -and
+      $target.result.pass = [bool]($target.result.pass -and $switcher[0].codexShellVerified -and
+        $target.result.themeSwitcherPresent -and
         $target.result.themeSwitcherBindingReady -and $target.result.themeCardCount -gt 0 -and
         -not [string]::IsNullOrWhiteSpace("$($target.result.activeThemeId)"))
     }

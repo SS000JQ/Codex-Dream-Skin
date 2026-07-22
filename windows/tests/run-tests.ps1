@@ -876,6 +876,282 @@ try {
   if (-not $probeMatch.Success) { throw 'Runtime theme-switcher Node probe source is missing.' }
   $probeMatch.Groups['probe'].Value | & $node.Path --input-type=module --check -
   if ($LASTEXITCODE -ne 0) { throw 'Runtime theme-switcher Node probe has syntax errors.' }
+
+  $verificationFixtureRoot = Join-Path $temporaryRoot 'verification-fixture'
+  New-Item -ItemType Directory -Path $verificationFixtureRoot | Out-Null
+  $verificationFixtureScript = Join-Path $verificationFixtureRoot 'verify-dream-skin.ps1'
+  Copy-Item -LiteralPath (Join-Path $Root 'scripts\verify-dream-skin.ps1') `
+    -Destination $verificationFixtureScript
+  [System.IO.File]::WriteAllText((Join-Path $verificationFixtureRoot 'injector.mjs'), '', $utf8NoBom)
+  [System.IO.File]::WriteAllText((Join-Path $verificationFixtureRoot 'common-windows.ps1'), @'
+function Enter-DreamSkinOperationLock { [pscustomobject]@{ fixture = $true } }
+function Exit-DreamSkinOperationLock { param($Mutex) }
+function Read-DreamSkinState { param([string]$Path) $null }
+function Assert-DreamSkinPort { param([int]$Port) }
+function Get-DreamSkinNodeRuntime { [pscustomobject]@{ Path = 'Invoke-DreamSkinFakeNode' } }
+function Get-DreamSkinCodexInstall { [pscustomobject]@{ Executable = 'C:\Codex\ChatGPT.exe' } }
+function Get-DreamSkinVerifiedCdpIdentity {
+  param([int]$Port, $Codex)
+  [pscustomobject]@{ BrowserId = 'browser-fixture' }
+}
+function Invoke-DreamSkinFakeNode {
+  param([Parameter(ValueFromRemainingArguments = $true)][object[]]$Arguments)
+  $probe = @($Arguments | Where-Object { "$_" -ceq '--input-type=module' }).Count -gt 0
+  $kind = if ($probe) { 'probe' } else { 'verify' }
+  $serializedArguments = @($Arguments | ForEach-Object {
+    "$_".Replace("`r", '\r').Replace("`n", '\n')
+  }) -join [char]31
+  [System.IO.File]::AppendAllText($env:DREAM_TEST_NODE_LOG,
+    "$kind|$serializedArguments`r`n", [System.Text.UTF8Encoding]::new($false))
+  if ($probe) {
+    Write-Output $env:DREAM_TEST_PROBE_OUTPUT
+    $global:LASTEXITCODE = [int]$env:DREAM_TEST_PROBE_EXIT
+  } else {
+    Write-Output $env:DREAM_TEST_VERIFY_OUTPUT
+    $global:LASTEXITCODE = [int]$env:DREAM_TEST_VERIFY_EXIT
+  }
+}
+'@, $utf8NoBom)
+  $verificationFixtureLog = Join-Path $verificationFixtureRoot 'node-calls.log'
+  function Invoke-DreamSkinVerificationFixture {
+    param(
+      [Parameter(Mandatory = $true)][string]$VerificationOutput,
+      [Parameter(Mandatory = $true)][int]$VerificationExitCode,
+      [string]$ProbeOutput = '[]',
+      [int]$ProbeExitCode = 0
+    )
+    Remove-Item -LiteralPath $verificationFixtureLog -Force -ErrorAction SilentlyContinue
+    $env:DREAM_TEST_NODE_LOG = $verificationFixtureLog
+    $env:DREAM_TEST_VERIFY_OUTPUT = $VerificationOutput
+    $env:DREAM_TEST_VERIFY_EXIT = "$VerificationExitCode"
+    $env:DREAM_TEST_PROBE_OUTPUT = $ProbeOutput
+    $env:DREAM_TEST_PROBE_EXIT = "$ProbeExitCode"
+    try {
+      $output = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $verificationFixtureScript)
+      $exitCode = $LASTEXITCODE
+      $calls = if (Test-Path -LiteralPath $verificationFixtureLog) {
+        @(Get-Content -LiteralPath $verificationFixtureLog -Encoding UTF8)
+      } else { @() }
+      [pscustomobject]@{ Output = ($output -join "`n"); ExitCode = $exitCode; Calls = $calls }
+    } finally {
+      Remove-Item Env:DREAM_TEST_NODE_LOG, Env:DREAM_TEST_VERIFY_OUTPUT, Env:DREAM_TEST_VERIFY_EXIT,
+        Env:DREAM_TEST_PROBE_OUTPUT, Env:DREAM_TEST_PROBE_EXIT -ErrorAction SilentlyContinue
+    }
+  }
+  $verificationPassJson = [ordered]@{
+    mode = 'verify'
+    port = 9335
+    targets = @([ordered]@{
+      targetId = 'page-fixture'
+      markers = [ordered]@{ codex = $true }
+      result = [ordered]@{ pass = $true; installed = $true }
+    })
+  } | ConvertTo-Json -Depth 8 -Compress
+  $verificationFailJson = [ordered]@{
+    mode = 'verify'
+    port = 9335
+    targets = @([ordered]@{
+      targetId = 'page-fixture'
+      markers = [ordered]@{ codex = $true }
+      result = [ordered]@{ pass = $false; installed = $true }
+    })
+  } | ConvertTo-Json -Depth 8 -Compress
+  $verificationProbeJson = @([ordered]@{
+    targetId = 'page-fixture'
+    codexShellVerified = $true
+    themeSwitcherPresent = $true
+    themeSwitcherCompact = $false
+    themeCardCount = 4
+    activeThemeId = 'ice-sea-starlight'
+    themeSwitcherBindingReady = $true
+  }) | ConvertTo-Json -Depth 5 -Compress
+
+  $exitZeroFixture = Invoke-DreamSkinVerificationFixture -VerificationOutput $verificationPassJson `
+    -VerificationExitCode 0 -ProbeOutput $verificationProbeJson
+  $exitZeroResult = $exitZeroFixture.Output | ConvertFrom-Json
+  if ($exitZeroFixture.ExitCode -ne 0 -or $exitZeroFixture.Calls.Count -ne 2 -or
+    -not @($exitZeroFixture.Calls)[0].StartsWith('verify|') -or
+    -not @($exitZeroFixture.Calls)[1].StartsWith('probe|') -or
+    -not @($exitZeroFixture.Calls)[1].Contains('data:text/javascript;base64,') -or
+    -not $exitZeroResult.targets[0].result.pass -or
+    -not $exitZeroResult.targets[0].result.themeSwitcherPresent -or
+    $exitZeroResult.targets[0].result.themeSwitcherCompact -ne $false -or
+    $exitZeroResult.targets[0].result.themeCardCount -ne 4 -or
+    $exitZeroResult.targets[0].result.activeThemeId -cne 'ice-sea-starlight' -or
+    -not $exitZeroResult.targets[0].result.themeSwitcherBindingReady) {
+    throw 'Exit-0 structured verification was not enriched through the mocked Node probe.'
+  }
+
+  $exitTwoFixture = Invoke-DreamSkinVerificationFixture -VerificationOutput $verificationFailJson `
+    -VerificationExitCode 2 -ProbeOutput $verificationProbeJson
+  $exitTwoResult = $exitTwoFixture.Output | ConvertFrom-Json
+  if ($exitTwoFixture.ExitCode -ne 2 -or $exitTwoFixture.Calls.Count -ne 2 -or
+    -not @($exitTwoFixture.Calls)[1].StartsWith('probe|') -or
+    $exitTwoResult.targets[0].result.pass -or
+    -not $exitTwoResult.targets[0].result.themeSwitcherPresent -or
+    $exitTwoResult.targets[0].result.themeSwitcherCompact -ne $false -or
+    $exitTwoResult.targets[0].result.themeCardCount -ne 4 -or
+    $exitTwoResult.targets[0].result.activeThemeId -cne 'ice-sea-starlight' -or
+    -not $exitTwoResult.targets[0].result.themeSwitcherBindingReady) {
+    throw 'Exit-2 structured verification was not enriched while preserving the original failure.'
+  }
+
+  foreach ($unstructuredOutput in @('not-json', 'null')) {
+    $unstructuredFixture = Invoke-DreamSkinVerificationFixture -VerificationOutput $unstructuredOutput `
+      -VerificationExitCode 2
+    if ($unstructuredFixture.ExitCode -ne 2 -or $unstructuredFixture.Output -cne $unstructuredOutput -or
+      $unstructuredFixture.Calls.Count -ne 1 -or -not @($unstructuredFixture.Calls)[0].StartsWith('verify|')) {
+      throw "Unstructured verification failure was not passed through unchanged: $unstructuredOutput"
+    }
+  }
+  $duplicateVerificationJson = [ordered]@{
+    mode = 'verify'
+    targets = @(
+      [ordered]@{ targetId = 'page-fixture'; result = [ordered]@{ pass = $false } },
+      [ordered]@{ targetId = 'page-fixture'; result = [ordered]@{ pass = $false } }
+    )
+  } | ConvertTo-Json -Depth 6 -Compress
+  $duplicateFixture = Invoke-DreamSkinVerificationFixture -VerificationOutput $duplicateVerificationJson `
+    -VerificationExitCode 2
+  if ($duplicateFixture.ExitCode -ne 2 -or $duplicateFixture.Output -cne $duplicateVerificationJson -or
+    $duplicateFixture.Calls.Count -ne 1 -or -not @($duplicateFixture.Calls)[0].StartsWith('verify|')) {
+    throw 'Duplicate structured target IDs were not rejected before the runtime probe.'
+  }
+
+  $mockedCdpPrelude = @'
+import vm from "node:vm";
+
+const navigated = process.env.DREAM_TEST_NAVIGATED === "true";
+let menuOpen = false;
+let openCalls = 0;
+let closeCalls = 0;
+const connectedUrls = [];
+const capsule = {
+  classList: { contains: (name) => name === "dream-theme-switcher-compact" },
+};
+const activeCard = {
+  dataset: { themeId: "ice-sea-starlight" },
+  getAttribute: (name) => name === "aria-current" ? "true" : null,
+};
+const menu = { querySelectorAll: () => [activeCard] };
+const state = {
+  openThemeMenu() { openCalls += 1; menuOpen = true; },
+  closeThemeMenu() { closeCalls += 1; menuOpen = false; },
+  setThemeCatalog() {},
+  resolveThemeSwitch() {},
+};
+const document = {
+  documentElement: { classList: { contains: () => !navigated } },
+  getElementById(id) {
+    if (id === "codex-dream-theme-switcher") return capsule;
+    if (id === "codex-dream-theme-menu") return menuOpen ? menu : null;
+    return null;
+  },
+  querySelector(selector) {
+    if (navigated) return null;
+    if (selector === "main.main-surface" || selector === "aside.app-shell-left-panel" ||
+        selector === ".composer-surface-chrome" || selector === '[role="main"]') return {};
+    return null;
+  },
+};
+const targetContext = {
+  document,
+  location: { protocol: navigated ? "https:" : "app:" },
+  window: {
+    __CODEX_DREAM_SKIN_STATE__: state,
+    __codexDreamSkinThemeSwitch() {},
+  },
+};
+
+globalThis.fetch = async (url) => ({
+  ok: true,
+  status: 200,
+  async json() {
+    if (String(url).endsWith("/json/version")) {
+      return { webSocketDebuggerUrl: "ws://127.0.0.1:9335/devtools/browser/browser-fixture" };
+    }
+    return [
+      { id: "page-decoy", type: "page", url: "app://codex/",
+        webSocketDebuggerUrl: "ws://127.0.0.1:9335/devtools/page/page-decoy" },
+      { id: "page-fixture", type: "page", url: "app://codex/",
+        webSocketDebuggerUrl: "ws://127.0.0.1:9335/devtools/page/page-fixture" },
+    ];
+  },
+});
+
+globalThis.WebSocket = class MockWebSocket {
+  constructor(url) {
+    connectedUrls.push(url);
+    if (url.includes("page-decoy")) throw new Error("Connected to an unrequested target");
+    this.listeners = new Map();
+    queueMicrotask(() => this.emit("open", {}));
+  }
+  addEventListener(name, callback) {
+    const callbacks = this.listeners.get(name) ?? [];
+    callbacks.push(callback);
+    this.listeners.set(name, callbacks);
+  }
+  emit(name, event) {
+    for (const callback of this.listeners.get(name) ?? []) callback(event);
+  }
+  send(raw) {
+    const request = JSON.parse(raw);
+    let value;
+    try {
+      value = vm.runInNewContext(request.params.expression, targetContext);
+    } catch (error) {
+      queueMicrotask(() => this.emit("message", {
+        data: JSON.stringify({ id: request.id, result: { exceptionDetails: { text: error.message } } }),
+      }));
+      return;
+    }
+    queueMicrotask(() => this.emit("message", {
+      data: JSON.stringify({ id: request.id, result: { result: { value } } }),
+    }));
+  }
+  close() { queueMicrotask(() => this.emit("close", {})); }
+};
+
+const originalLog = console.log.bind(console);
+console.log = (value) => originalLog(JSON.stringify({
+  results: JSON.parse(value), openCalls, closeCalls, connectedUrls,
+}));
+'@
+  function Invoke-DreamSkinMockedCdpProbe {
+    param([bool]$Navigated)
+    $env:DREAM_TEST_NAVIGATED = if ($Navigated) { 'true' } else { 'false' }
+    try {
+      $mockedProbeSource = $mockedCdpPrelude + "`n" + $probeMatch.Groups['probe'].Value
+      $mockedProbeUrl = 'data:text/javascript;base64,' + [Convert]::ToBase64String(
+        [System.Text.Encoding]::UTF8.GetBytes($mockedProbeSource))
+      $mockedProbeOutput = @(& $node.Path --input-type=module -e 'import(process.argv[1])' `
+          $mockedProbeUrl 9335 browser-fixture 250 page-fixture)
+      if ($LASTEXITCODE -ne 0) { throw 'Mocked CDP theme-switcher probe process failed.' }
+      ($mockedProbeOutput -join "`n") | ConvertFrom-Json
+    } finally {
+      Remove-Item Env:DREAM_TEST_NAVIGATED -ErrorAction SilentlyContinue
+    }
+  }
+  $verifiedCdpProbe = Invoke-DreamSkinMockedCdpProbe -Navigated $false
+  if ($verifiedCdpProbe.results.Count -ne 1 -or
+    $verifiedCdpProbe.results[0].targetId -cne 'page-fixture' -or
+    -not $verifiedCdpProbe.results[0].themeSwitcherPresent -or
+    -not $verifiedCdpProbe.results[0].themeSwitcherBindingReady -or
+    $verifiedCdpProbe.openCalls -ne 1 -or $verifiedCdpProbe.closeCalls -ne 1 -or
+    $verifiedCdpProbe.connectedUrls.Count -ne 1 -or
+    -not $verifiedCdpProbe.connectedUrls[0].EndsWith('/devtools/page/page-fixture')) {
+    throw 'Mocked CDP probe did not select and verify the requested Codex target.'
+  }
+  $navigatedCdpProbe = Invoke-DreamSkinMockedCdpProbe -Navigated $true
+  if ($navigatedCdpProbe.results.Count -ne 1 -or
+    $navigatedCdpProbe.results[0].codexShellVerified -ne $false -or
+    $navigatedCdpProbe.results[0].themeSwitcherPresent -ne $false -or
+    $navigatedCdpProbe.results[0].themeSwitcherBindingReady -ne $false -or
+    $navigatedCdpProbe.results[0].themeCardCount -ne 0 -or
+    $null -ne $navigatedCdpProbe.results[0].activeThemeId -or
+    $navigatedCdpProbe.openCalls -ne 0 -or $navigatedCdpProbe.closeCalls -ne 0) {
+    throw 'A navigated target was probed without atomic Codex shell revalidation.'
+  }
   & $node.Path (Join-Path $Root 'scripts\injector.mjs') --self-test *> $null
   if ($LASTEXITCODE -ne 0) { throw 'Injector CDP self-test failed.' }
   & $node.Path (Join-Path $Root 'scripts\injector.mjs') --check-payload *> $null
