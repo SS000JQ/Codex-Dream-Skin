@@ -20,6 +20,9 @@ function createFixture({
   staleSkin = false,
   homePresent = false,
   utilityPresent = false,
+  helpPresent = true,
+  helpDirectBody = false,
+  viewportWidth = 1280,
   shellAppearance = "dark",
   computedColorScheme = "",
   osAppearance = "light",
@@ -31,7 +34,12 @@ function createFixture({
   const revokedUrls = [];
   const createdBlobs = [];
   const observers = [];
+  const listenerRegistrations = [];
+  const documentListeners = new Map();
+  const timeouts = new Map();
+  const clearedTimeouts = [];
   let objectUrlCount = 0;
+  let timeoutId = 0;
   let hasShell = shellPresent;
   let root;
 
@@ -62,44 +70,162 @@ function createFixture({
       if (changed) onMutation();
     },
     contains(value) { return classes.has(value); },
+    toString() { return [...classes].join(" "); },
   });
 
-  root = {
-    className: shellAppearance,
-    classList: makeClassList(rootClasses, queueRootClassMutation),
-    getAttribute() { return null; },
-    style: {
-      setProperty(key, value) { rootStyles.set(key, value); },
-      removeProperty(key) { rootStyles.delete(key); },
-    },
+  const registerTree = (node) => {
+    if (node.id) nodes.set(node.id, node);
+    for (const child of node.children ?? []) registerTree(child);
+  };
+  const unregisterTree = (node) => {
+    if (node.id && nodes.get(node.id) === node) nodes.delete(node.id);
+    for (const child of node.children ?? []) unregisterTree(child);
+  };
+  const selectorMatches = (node, selector) => {
+    const part = selector.trim();
+    if (!part) return false;
+    if (part.startsWith("#")) return node.id === part.slice(1);
+    const classMatch = /^\.([\w-]+)/.exec(part);
+    const tagMatch = /^([a-z][\w-]*)/i.exec(part);
+    if (classMatch && !node.classList.contains(classMatch[1]) &&
+        !node._nativeClassName.split(/\s+/).includes(classMatch[1])) return false;
+    if (tagMatch && node.tagName !== tagMatch[1].toUpperCase()) return false;
+    const attributeMatch = /\[([\w-]+)(?:="([^"]*)")?\]/.exec(part);
+    if (attributeMatch) {
+      if (!node.hasAttribute(attributeMatch[1])) return false;
+      if (attributeMatch[2] !== undefined && node.getAttribute(attributeMatch[1]) !== attributeMatch[2]) return false;
+    }
+    return Boolean(classMatch || tagMatch || attributeMatch);
+  };
+  const descendants = (node) => (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+
+  class FixtureElement {
+    constructor(tagName = "div", classes = new Set(), onClassMutation = () => {}) {
+      this.tagName = String(tagName).toUpperCase();
+      this.id = "";
+      this.dataset = {};
+      this.style = {
+        values: new Map(),
+        setProperty: (key, value) => this.style.values.set(key, value),
+        removeProperty: (key) => this.style.values.delete(key),
+      };
+      this.classList = makeClassList(classes, onClassMutation);
+      this.parentElement = null;
+      this.children = [];
+      this.attributes = new Map();
+      this.listeners = new Map();
+      this._textContent = "";
+      this._nativeClassName = "";
+      this._rect = { left: 0, top: 0, width: 0, height: 0 };
+      this.disabled = false;
+    }
+    get className() { return [this._nativeClassName, this.classList.toString()].filter(Boolean).join(" "); }
+    set className(value) { this._nativeClassName = String(value); }
+    get textContent() { return this._textContent + this.children.map((child) => child.textContent).join(""); }
+    set textContent(value) {
+      for (const child of this.children) unregisterTree(child);
+      this.children = [];
+      this._textContent = String(value ?? "");
+    }
+    get innerHTML() { return this._textContent; }
+    set innerHTML(value) { this.textContent = value; }
     appendChild(node) {
-      node.parentElement = root;
-      nodes.set(node.id, node);
-    },
+      node.parentElement?.removeChild?.(node);
+      node.parentElement = this;
+      this.children.push(node);
+      registerTree(node);
+      return node;
+    }
+    insertBefore(node, reference) {
+      node.parentElement?.removeChild?.(node);
+      const index = this.children.indexOf(reference);
+      node.parentElement = this;
+      this.children.splice(index < 0 ? this.children.length : index, 0, node);
+      registerTree(node);
+      return node;
+    }
+    removeChild(node) {
+      const index = this.children.indexOf(node);
+      if (index >= 0) this.children.splice(index, 1);
+      node.parentElement = null;
+      unregisterTree(node);
+      return node;
+    }
+    remove() { this.parentElement?.removeChild?.(this); unregisterTree(this); }
+    contains(candidate) {
+      return candidate === this || this.children.some((child) => child.contains(candidate));
+    }
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value));
+      if (name === "disabled") this.disabled = true;
+    }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
+    hasAttribute(name) { return this.attributes.has(name); }
+    removeAttribute(name) {
+      this.attributes.delete(name);
+      if (name === "disabled") this.disabled = false;
+    }
+    addEventListener(type, listener) {
+      listenerRegistrations.push({ target: this, type, listener });
+      const listeners = this.listeners.get(type) ?? [];
+      listeners.push(listener);
+      this.listeners.set(type, listeners);
+    }
+    removeEventListener(type, listener) {
+      const listeners = this.listeners.get(type) ?? [];
+      this.listeners.set(type, listeners.filter((candidate) => candidate !== listener));
+    }
+    dispatchEvent(event) {
+      if (!event.target) event.target = this;
+      event.currentTarget = this;
+      for (const listener of [...(this.listeners.get(event.type) ?? [])]) listener.call(this, event);
+      if (event.bubbles !== false && !event.cancelBubble && this.parentElement) {
+        this.parentElement.dispatchEvent(event);
+      }
+      return !event.defaultPrevented;
+    }
+    closest(selector) {
+      let candidate = this;
+      while (candidate) {
+        if (selectorMatches(candidate, selector)) return candidate;
+        candidate = candidate.parentElement;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const choices = selector.split(",");
+      return descendants(this).filter((candidate) => choices.some((choice) => selectorMatches(candidate, choice)));
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+    getBoundingClientRect() { return { ...this._rect, right: this._rect.left + this._rect.width, bottom: this._rect.top + this._rect.height }; }
+  }
+
+  root = new FixtureElement("html", rootClasses, queueRootClassMutation);
+  root.className = shellAppearance;
+  root.style = {
+    setProperty(key, value) { rootStyles.set(key, value); },
+    removeProperty(key) { rootStyles.delete(key); },
   };
-  const body = {
-    className: "",
-    getAttribute() { return null; },
-    appendChild(node) {
-      node.parentElement = body;
-      nodes.set(node.id, node);
-    },
-  };
-  const shellMain = {
-    classList: makeClassList(),
-    getBoundingClientRect() {
-      return { left: 290, top: 36, width: 990, height: 784 };
-    },
-  };
+  const body = new FixtureElement("body");
+  const shellMain = new FixtureElement("main");
+  shellMain._rect = { left: 290, top: 36, width: 990, height: 784 };
+  const topToolbar = new FixtureElement("nav");
+  topToolbar.classList.add("fixture-help-toolbar");
+  topToolbar._rect = { left: 300, top: 0, width: 700, height: 36 };
+  const helpButton = new FixtureElement("button");
+  helpButton.textContent = "Help";
+  helpButton._rect = { left: 720, top: 2, width: 56, height: 32 };
+  if (helpPresent && !helpDirectBody) topToolbar.appendChild(helpButton);
+  body.appendChild(topToolbar);
+  if (helpPresent && helpDirectBody) body.appendChild(helpButton);
   const routeClasses = new Set();
   const utilityClasses = new Set();
-  const utilityNode = { classList: makeClassList(utilityClasses) };
-  const routeMain = {
-    classList: makeClassList(routeClasses),
-    querySelectorAll(selector) {
-      if (selector === '[class*="_homeUtilityBar_"]' && utilityPresent) return [utilityNode];
-      return [];
-    },
+  const utilityNode = new FixtureElement("div", utilityClasses);
+  const routeMain = new FixtureElement("main", routeClasses);
+  const routeQuerySelectorAll = routeMain.querySelectorAll.bind(routeMain);
+  routeMain.querySelectorAll = (selector) => {
+    if (selector === '[class*="_homeUtilityBar_"]' && utilityPresent) return [utilityNode];
+    return routeQuerySelectorAll(selector);
   };
   const staleHome = { classList: makeClassList(new Set(["dream-home"])) };
   const staleShell = { classList: makeClassList(new Set(["dream-home-shell"])) };
@@ -117,17 +243,7 @@ function createFixture({
         },
       };
     }
-    return {
-      id: "",
-      dataset: {},
-      style: {},
-      classList: makeClassList(),
-      parentElement: null,
-      textContent: "",
-      innerHTML: "",
-      setAttribute() {},
-      remove() { nodes.delete(this.id); },
-    };
+    return new FixtureElement(tagName);
   };
   if (staleSkin) {
     const style = createElement();
@@ -143,6 +259,7 @@ function createFixture({
     head: root,
     body,
     createElement,
+    createElementNS(_namespace, tagName) { return createElement(tagName); },
     getElementById(id) { return nodes.get(id) ?? null; },
     querySelector(selector) {
       if (selector === "main.main-surface") return hasShell ? shellMain : null;
@@ -150,6 +267,8 @@ function createFixture({
       if (selector === '[role="main"]:has([data-testid="home-icon"])') {
         return hasShell && homePresent ? routeMain : null;
       }
+      if (selector === '[data-tauri-drag-region]') return null;
+      if (selector === "header") return null;
       return null;
     },
     querySelectorAll(selector) {
@@ -158,14 +277,41 @@ function createFixture({
       if (selector === ".dream-home-utility") {
         return utilityClasses.has("dream-home-utility") ? [utilityNode] : [];
       }
+      if (selector === 'button, [role="button"], [role="menuitem"]') {
+        return helpPresent ? [helpButton] : [];
+      }
+      if (selector.startsWith("#") || selector.startsWith(".")) {
+        return descendants(body).filter((candidate) => selectorMatches(candidate, selector));
+      }
       if (!staleSkin) return [];
       if (selector === ".dream-home") return [staleHome];
       if (selector === ".dream-home-shell") return [staleShell];
       return [];
     },
+    addEventListener(type, listener) {
+      listenerRegistrations.push({ target: document, type, listener });
+      const listeners = documentListeners.get(type) ?? [];
+      listeners.push(listener);
+      documentListeners.set(type, listeners);
+    },
+    removeEventListener(type, listener) {
+      const listeners = documentListeners.get(type) ?? [];
+      documentListeners.set(type, listeners.filter((candidate) => candidate !== listener));
+    },
+    dispatchEvent(event) {
+      if (!event.target) event.target = document;
+      event.currentTarget = document;
+      for (const listener of [...(documentListeners.get(event.type) ?? [])]) listener.call(document, event);
+      return !event.defaultPrevented;
+    },
   };
+  body.parentElement = document;
+  document.contains = (candidate) => candidate === document || body.contains(candidate) || root.contains(candidate);
+  document.dispatchEvent = document.dispatchEvent.bind(document);
   const context = {
     window: {
+      innerWidth: viewportWidth,
+      innerHeight: 820,
       matchMedia() { return { matches: osAppearance === "dark" }; },
     },
     document,
@@ -204,8 +350,14 @@ function createFixture({
     atob,
     setInterval: () => 1,
     clearInterval: () => {},
-    setTimeout: () => 2,
-    clearTimeout: () => {},
+    setTimeout(callback, delay = 0) {
+      timeoutId += 1;
+      timeouts.set(timeoutId, { callback, delay });
+      return timeoutId;
+    },
+    clearTimeout(id) {
+      if (timeouts.delete(id)) clearedTimeouts.push(id);
+    },
     getComputedStyle() { return { colorScheme: computedColorScheme }; },
   };
   if (analysisFixture) {
@@ -227,6 +379,37 @@ function createFixture({
     get objectUrlCount() { return objectUrlCount; },
     routeClasses,
     utilityClasses,
+    helpButton,
+    topToolbar,
+    listenerRegistrations,
+    clearedTimeouts,
+    documentListenerCount(type) { return (documentListeners.get(type) ?? []).length; },
+    dispatch(target, type, options = {}) {
+      const event = {
+        type,
+        target,
+        bubbles: options.bubbles ?? true,
+        cancelBubble: false,
+        defaultPrevented: false,
+        stopPropagation() { this.cancelBubble = true; },
+        preventDefault() { this.defaultPrevented = true; },
+      };
+      target.dispatchEvent(event);
+      if (event.bubbles && !event.cancelBubble && target !== document && !target.parentElement) {
+        document.dispatchEvent(event);
+      }
+      return event;
+    },
+    runTimeouts(delay) {
+      const pending = [...timeouts.entries()].filter(([, timer]) => timer.delay === delay);
+      for (const [id, timer] of pending) {
+        timeouts.delete(id);
+        timer.callback();
+      }
+    },
+    pendingTimeoutCount(delay) {
+      return [...timeouts.values()].filter((timer) => delay === undefined || timer.delay === delay).length;
+    },
     setShellPresent(value) { hasShell = value; },
     setHomePresent(value) { homePresent = value; },
     setShellAppearance(value) { root.className = value; },
@@ -514,5 +697,223 @@ const metadataWide = createFixture({ shellPresent: true });
 vm.runInNewContext(buildPayload({ artMetadata: { ratio: 16 / 9 } }), metadataWide.context);
 assert.equal(metadataWide.rootClasses.has("dream-art-wide"), true);
 assert.equal(metadataWide.rootClasses.has("dream-art-standard"), false);
+
+const themeCatalog = {
+  activeThemeId: "ice-sea-starlight",
+  themes: [
+    {
+      id: "ice-sea-starlight",
+      name: "Ice Sea Starlight",
+      available: true,
+      active: true,
+      accent: "#20cfc3",
+      thumbnailDataUrl: "data:image/jpeg;base64,AA==",
+    },
+    {
+      id: "twilight-floral-traces",
+      name: "Twilight Floral Traces",
+      available: true,
+      active: false,
+      accent: "#846fdd",
+      thumbnailDataUrl: "data:image/jpeg;base64,AQ==",
+    },
+    {
+      id: "broken-theme",
+      name: "Broken Theme",
+      available: false,
+      active: false,
+      accent: null,
+      thumbnailDataUrl: null,
+      error: "不可用",
+    },
+  ],
+};
+const themeCard = (fixture, id) => fixture.nodes.get("codex-dream-theme-menu")
+  ?.querySelectorAll(".dream-theme-card").find((card) => card.dataset.themeId === id);
+
+const switcher = createFixture({ shellPresent: true, viewportWidth: 1280 });
+const switchRequests = [];
+switcher.context.window.__codexDreamSkinThemeSwitch = (raw) => switchRequests.push(raw);
+vm.runInNewContext(payload, switcher.context);
+const switcherState = switcher.context.window.__CODEX_DREAM_SKIN_STATE__;
+assert.equal(typeof switcherState.setThemeCatalog, "function");
+assert.equal(typeof switcherState.resolveThemeSwitch, "function");
+assert.equal(typeof switcherState.openThemeMenu, "function");
+assert.equal(typeof switcherState.closeThemeMenu, "function");
+switcherState.setThemeCatalog(themeCatalog);
+
+const capsule = switcher.nodes.get("codex-dream-theme-switcher");
+assert.ok(capsule, "The verified shell must receive one theme-switcher capsule.");
+assert.equal(capsule.parentElement, switcher.topToolbar,
+  "The capsule must be inserted in the visible Help toolbar.");
+assert.ok(switcher.topToolbar.children.indexOf(capsule) > switcher.topToolbar.children.indexOf(switcher.helpButton),
+  "The capsule belongs beside the Help control.");
+assert.equal(capsule.tagName, "BUTTON");
+assert.equal(capsule.getAttribute("type"), "button");
+assert.equal(capsule.getAttribute("aria-haspopup"), "menu");
+assert.equal(capsule.getAttribute("aria-expanded"), "false");
+assert.ok(capsule.querySelector("svg"), "The capsule uses an inline sparkle SVG.");
+assert.equal(capsule.querySelector("svg").getAttribute("aria-hidden"), "true");
+assert.equal(capsule.querySelector(".dream-theme-switcher-label").textContent, "Ice Sea Starlight");
+assert.ok(capsule.querySelector(".dream-theme-switcher-chevron"));
+assert.equal(capsule.classList.contains("dream-theme-switcher-compact"), false);
+
+switcher.dispatch(capsule, "click");
+assert.equal(capsule.getAttribute("aria-expanded"), "true");
+const themeMenu = switcher.nodes.get("codex-dream-theme-menu");
+assert.ok(themeMenu, "Clicking the capsule opens the theme menu.");
+assert.equal(themeMenu.getAttribute("role"), "menu");
+assert.equal(themeMenu.querySelectorAll(".dream-theme-card").length, 3);
+assert.ok(themeMenu.querySelector(".dream-theme-grid"));
+assert.equal(switcher.documentListenerCount("pointerdown"), 1,
+  "The outside pointer listener exists only while the menu is open.");
+assert.equal(themeCard(switcher, "ice-sea-starlight").getAttribute("aria-current"), "true");
+assert.equal(themeCard(switcher, "broken-theme").disabled, true);
+assert.equal(themeCard(switcher, "broken-theme").querySelector(".dream-theme-card-status").textContent, "不可用");
+
+const availableCard = themeCard(switcher, "twilight-floral-traces");
+switcher.dispatch(availableCard, "pointerenter", { bubbles: false });
+assert.equal(availableCard.classList.contains("dream-theme-card-hover"), true);
+assert.equal(switchRequests.length, 0, "Hover is presentation-only and must not call the binding.");
+switcher.dispatch(availableCard, "pointerleave", { bubbles: false });
+assert.equal(availableCard.classList.contains("dream-theme-card-hover"), false);
+switcher.dispatch(themeCard(switcher, "broken-theme"), "click");
+assert.equal(switchRequests.length, 0, "Unavailable theme cards never call the binding.");
+
+switcher.dispatch(availableCard, "click");
+assert.equal(switchRequests.length, 1, "A valid card click makes exactly one native call.");
+const switchRequest = JSON.parse(switchRequests[0]);
+assert.equal(switchRequest.action, "switchTheme");
+assert.equal(switchRequest.themeId, "twilight-floral-traces");
+assert.match(switchRequest.requestId, /^theme-\d+-\d+$/);
+assert.deepEqual(Object.keys(switchRequest).sort(), ["action", "requestId", "themeId"]);
+for (const card of switcher.nodes.get("codex-dream-theme-menu").querySelectorAll(".dream-theme-card")) {
+  assert.equal(card.disabled, true);
+}
+switcher.dispatch(themeCard(switcher, "ice-sea-starlight"), "click");
+assert.equal(switchRequests.length, 1, "Clicks are ignored while a switch is pending.");
+
+switcherState.resolveThemeSwitch({
+  ok: true,
+  requestId: switchRequest.requestId,
+  themeId: "twilight-floral-traces",
+  name: "Twilight Floral Traces",
+});
+assert.equal(themeCard(switcher, "twilight-floral-traces").getAttribute("aria-current"), "true");
+assert.equal(capsule.querySelector(".dream-theme-switcher-label").textContent, "Twilight Floral Traces");
+assert.equal(switcher.pendingTimeoutCount(500), 1,
+  "Success keeps the selected state visible for 500ms.");
+switcher.runTimeouts(500);
+assert.equal(switcher.nodes.has("codex-dream-theme-menu"), false);
+assert.equal(switcher.documentListenerCount("pointerdown"), 0);
+
+switcherState.openThemeMenu();
+assert.ok(switcher.nodes.has("codex-dream-theme-menu"));
+switcher.dispatch(switcher.context.document.body, "pointerdown");
+assert.equal(switcher.nodes.has("codex-dream-theme-menu"), false,
+  "An outside mouse action closes the menu.");
+assert.equal(switcher.documentListenerCount("pointerdown"), 0,
+  "Closing removes the outside listener immediately.");
+
+const failedSwitch = createFixture({ shellPresent: true });
+const failedRequests = [];
+failedSwitch.context.window.__codexDreamSkinThemeSwitch = (raw) => failedRequests.push(JSON.parse(raw));
+vm.runInNewContext(payload, failedSwitch.context);
+const failedState = failedSwitch.context.window.__CODEX_DREAM_SKIN_STATE__;
+failedState.setThemeCatalog(themeCatalog);
+failedState.openThemeMenu();
+failedSwitch.dispatch(themeCard(failedSwitch, "twilight-floral-traces"), "click");
+failedState.resolveThemeSwitch({
+  ok: false,
+  requestId: failedRequests[0].requestId,
+  code: "switch-failed",
+  message: "Theme switch failed",
+});
+assert.ok(failedSwitch.nodes.has("codex-dream-theme-menu"), "Failure keeps the menu open.");
+assert.equal(themeCard(failedSwitch, "twilight-floral-traces").disabled, false);
+assert.equal(failedSwitch.nodes.get("codex-dream-theme-menu")
+  .querySelector(".dream-theme-error").textContent, "Theme switch failed");
+assert.equal(failedSwitch.pendingTimeoutCount(500), 0);
+
+const narrowSwitcher = createFixture({ shellPresent: true, viewportWidth: 760 });
+vm.runInNewContext(payload, narrowSwitcher.context);
+narrowSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__.setThemeCatalog(themeCatalog);
+const narrowCapsule = narrowSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(narrowCapsule.classList.contains("dream-theme-switcher-compact"), true);
+assert.ok(narrowCapsule.querySelector("svg"));
+assert.ok(narrowCapsule.querySelector(".dream-theme-switcher-label"));
+assert.ok(narrowCapsule.querySelector(".dream-theme-switcher-chevron"));
+
+const fallbackSwitcher = createFixture({ shellPresent: true, helpPresent: false });
+vm.runInNewContext(payload, fallbackSwitcher.context);
+const fallbackCapsule = fallbackSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(fallbackCapsule.parentElement, fallbackSwitcher.context.document.body);
+assert.equal(fallbackCapsule.classList.contains("dream-theme-switcher-fallback"), true);
+assert.equal(fallbackCapsule.style.right, "152px",
+  "The fallback keeps a conservative gap from Windows window controls.");
+
+const uncontainedHelpSwitcher = createFixture({ shellPresent: true, helpDirectBody: true });
+vm.runInNewContext(payload, uncontainedHelpSwitcher.context);
+const uncontainedHelpCapsule = uncontainedHelpSwitcher.nodes.get("codex-dream-theme-switcher");
+assert.equal(uncontainedHelpCapsule.classList.contains("dream-theme-switcher-fallback"), true,
+  "A Help control without a conservative toolbar ancestor must use the safe fallback.");
+assert.equal(uncontainedHelpCapsule.style.right, "152px");
+
+const repeatedSwitcher = createFixture({ shellPresent: true });
+vm.runInNewContext(payload, repeatedSwitcher.context);
+const repeatedFirstState = repeatedSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__;
+repeatedFirstState.setThemeCatalog(themeCatalog);
+repeatedFirstState.openThemeMenu();
+vm.runInNewContext(payload, repeatedSwitcher.context);
+assert.equal(repeatedSwitcher.context.document.querySelectorAll("#codex-dream-theme-switcher").length, 1);
+assert.equal(repeatedSwitcher.context.document.querySelectorAll("#codex-dream-theme-menu").length, 0);
+assert.equal(repeatedSwitcher.documentListenerCount("pointerdown"), 0);
+assert.equal(repeatedFirstState.setThemeCatalog, undefined,
+  "Reinjection removes stale renderer callbacks.");
+
+const cleanupSwitcher = createFixture({ shellPresent: true });
+vm.runInNewContext(payload, cleanupSwitcher.context);
+const cleanupState = cleanupSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__;
+cleanupState.setThemeCatalog(themeCatalog);
+cleanupState.openThemeMenu();
+cleanupSwitcher.context.window.__codexDreamSkinThemeSwitch = () => {};
+cleanupSwitcher.dispatch(themeCard(cleanupSwitcher, "twilight-floral-traces"), "click");
+cleanupState.resolveThemeSwitch({
+  ok: true,
+  requestId: cleanupState.pendingRequestId,
+  themeId: "twilight-floral-traces",
+  name: "Twilight Floral Traces",
+});
+assert.equal(cleanupSwitcher.pendingTimeoutCount(500), 1);
+assert.equal(cleanupState.cleanup(), true);
+assert.equal(cleanupSwitcher.nodes.has("codex-dream-theme-switcher"), false);
+assert.equal(cleanupSwitcher.nodes.has("codex-dream-theme-menu"), false);
+assert.equal(cleanupSwitcher.documentListenerCount("pointerdown"), 0);
+assert.equal(cleanupSwitcher.pendingTimeoutCount(500), 0);
+assert.equal(cleanupSwitcher.context.window.__CODEX_DREAM_SKIN_STATE__, undefined);
+assert.equal(cleanupState.setThemeCatalog, undefined);
+
+const auxiliarySwitcher = createFixture({ shellPresent: false });
+vm.runInNewContext(payload, auxiliarySwitcher.context);
+assert.equal(auxiliarySwitcher.nodes.has("codex-dream-theme-switcher"), false,
+  "Auxiliary windows never receive the switcher.");
+
+for (const fixture of [switcher, failedSwitch, narrowSwitcher, fallbackSwitcher, repeatedSwitcher,
+  cleanupSwitcher, auxiliarySwitcher]) {
+  assert.equal(fixture.listenerRegistrations.some(({ type }) => type === "keydown"), false,
+    "The renderer UI must not register a keyboard listener.");
+  const keyboardEvent = fixture.dispatch(fixture.context.document, "keydown");
+  assert.equal(keyboardEvent.defaultPrevented, false,
+    "The renderer UI must not prevent native keyboard events.");
+}
+
+const switcherCss = await fs.readFile(path.join(windowsRoot, "assets", "dream-skin.css"), "utf8");
+assert.match(switcherCss, /\.codex-dream-skin\s+#codex-dream-theme-switcher\s*\{/);
+assert.match(switcherCss, /min-height:\s*32px/);
+assert.match(switcherCss, /border-radius:\s*999px/);
+assert.match(switcherCss, /#codex-dream-theme-menu\s*\{[^}]*width:\s*min\(300px,\s*calc\(100vw\s*-\s*24px\)\)/s);
+assert.match(switcherCss, /\.dream-theme-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+assert.match(switcherCss, /\.dream-theme-card\[disabled\]\s*\{[^}]*filter:\s*grayscale\(1\)[^}]*opacity:\s*\.52/s);
+assert.match(switcherCss, /\.dream-theme-card\[aria-current="true"\]\s*\{[^}]*outline:\s*2px\s+solid\s+var\(--dream-accent\)/s);
 
 console.log("PASS: renderer applies adaptive theme metadata and preserves transparent auxiliary windows.");

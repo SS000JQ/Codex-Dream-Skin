@@ -2,6 +2,8 @@
   const STATE_KEY = "__CODEX_DREAM_SKIN_STATE__";
   const STYLE_ID = "codex-dream-skin-style";
   const CHROME_ID = "codex-dream-skin-chrome";
+  const THEME_SWITCHER_ID = "codex-dream-theme-switcher";
+  const THEME_MENU_ID = "codex-dream-theme-menu";
   const ROOT_CLASSES = [
     "codex-dream-skin",
     "dream-theme-light",
@@ -43,6 +45,12 @@
   const installToken = {};
   let samplingNativeShell = false;
   let observer = null;
+  let themeCatalog = { activeThemeId: null, themes: [] };
+  let pendingRequestId = null;
+  let themeMenuOpen = false;
+  let themeMenuError = "";
+  let themeCloseTimer = null;
+  let themeRequestCounter = 0;
   window.__CODEX_DREAM_SKIN_DISABLED__ = false;
 
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, Number(value)));
@@ -105,6 +113,7 @@
   };
 
   const previous = window[STATE_KEY];
+  previous?.destroyThemeSwitcher?.();
   if (previous?.observer) previous.observer.disconnect();
   if (previous?.timer) clearInterval(previous.timer);
   if (previous?.scheduler?.timeout) clearTimeout(previous.scheduler.timeout);
@@ -319,7 +328,313 @@
     return "light";
   };
 
+  const currentTheme = () => themeCatalog.themes.find((theme) =>
+    theme.id === themeCatalog.activeThemeId || theme.active) || null;
+
+  const createSvgElement = (tagName, attributes = {}) => {
+    const node = document.createElementNS?.("http://www.w3.org/2000/svg", tagName) ||
+      document.createElement(tagName);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    return node;
+  };
+
+  const createSparkleIcon = () => {
+    const svg = createSvgElement("svg", {
+      viewBox: "0 0 24 24",
+      width: "18",
+      height: "18",
+      fill: "none",
+      "aria-hidden": "true",
+    });
+    svg.classList.add("dream-theme-switcher-sparkle");
+    svg.appendChild(createSvgElement("path", {
+      d: "M12 2.5c.55 4.5 2.8 6.75 7.3 7.3-4.5.55-6.75 2.8-7.3 7.3-.55-4.5-2.8-6.75-7.3-7.3C9.2 9.25 11.45 7 12 2.5Z",
+      stroke: "currentColor",
+      "stroke-width": "1.55",
+      "stroke-linejoin": "round",
+    }));
+    svg.appendChild(createSvgElement("path", {
+      d: "M19 16.2c.22 1.75 1.1 2.63 2.85 2.85-1.75.22-2.63 1.1-2.85 2.85-.22-1.75-1.1-2.63-2.85-2.85 1.75-.22 2.63-1.1 2.85-2.85Z",
+      fill: "currentColor",
+    }));
+    return svg;
+  };
+
+  const isVisibleHelpControl = (node) => {
+    if (!/^(?:help|帮助)$/i.test(node?.textContent?.trim?.() || "")) return false;
+    const rect = node.getBoundingClientRect?.();
+    return !rect || (rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.right >= 0);
+  };
+
+  const findHelpToolbar = () => {
+    const controls = document.querySelectorAll('button, [role="button"], [role="menuitem"]');
+    const help = [...controls].find(isVisibleHelpControl);
+    if (!help) return null;
+    const helpRect = help.getBoundingClientRect?.();
+    let candidate = help.parentElement;
+    while (candidate && candidate !== document.body && candidate !== document.documentElement) {
+      const rect = candidate.getBoundingClientRect?.();
+      if (!rect || (rect.height > 0 && rect.height <= 56 && rect.width >= (helpRect?.width || 0))) {
+        return candidate;
+      }
+      candidate = candidate.parentElement;
+    }
+    return null;
+  };
+
+  const removeOutsideThemeListener = () => {
+    const state = window[STATE_KEY];
+    if (!state?.outsideThemePointerHandler) return;
+    document.removeEventListener("pointerdown", state.outsideThemePointerHandler);
+    state.outsideThemePointerHandler = null;
+  };
+
+  const clearThemeCloseTimer = () => {
+    if (!themeCloseTimer) return;
+    clearTimeout(themeCloseTimer);
+    themeCloseTimer = null;
+  };
+
+  const closeThemeMenu = () => {
+    clearThemeCloseTimer();
+    themeMenuOpen = false;
+    document.getElementById(THEME_MENU_ID)?.remove();
+    const capsule = document.getElementById(THEME_SWITCHER_ID);
+    capsule?.setAttribute("aria-expanded", "false");
+    removeOutsideThemeListener();
+    return true;
+  };
+
+  const updateThemeCapsule = () => {
+    const capsule = document.getElementById(THEME_SWITCHER_ID);
+    if (!capsule) return;
+    const selected = currentTheme();
+    const name = selected?.name || "Themes";
+    const label = capsule.querySelector?.(".dream-theme-switcher-label");
+    if (label) label.textContent = name;
+    capsule.setAttribute("aria-label", `Switch theme. Current theme: ${name}`);
+    capsule.classList.toggle("dream-theme-switcher-compact", window.innerWidth < 900);
+  };
+
+  const renderThemeMenu = () => {
+    if (!themeMenuOpen) return;
+    document.getElementById(THEME_MENU_ID)?.remove();
+    const capsule = document.getElementById(THEME_SWITCHER_ID);
+    if (!capsule) {
+      closeThemeMenu();
+      return;
+    }
+
+    const menu = document.createElement("div");
+    menu.id = THEME_MENU_ID;
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Dream Skin themes");
+    const capsuleRect = capsule.getBoundingClientRect?.() || { left: 0, right: 0, bottom: 36 };
+    const right = Math.max(12, window.innerWidth - (capsuleRect.right || window.innerWidth - 152));
+    const top = Math.max(42, Math.min(window.innerHeight - 80, (capsuleRect.bottom || 36) + 6));
+    menu.style.right = `${right}px`;
+    menu.style.top = `${top}px`;
+
+    if (themeMenuError) {
+      const error = document.createElement("div");
+      error.classList.add("dream-theme-error");
+      error.setAttribute("role", "status");
+      error.textContent = themeMenuError;
+      menu.appendChild(error);
+    }
+
+    const grid = document.createElement("div");
+    grid.classList.add("dream-theme-grid");
+    for (const theme of themeCatalog.themes) {
+      if (!theme || typeof theme.id !== "string" || typeof theme.name !== "string") continue;
+      const card = document.createElement("button");
+      card.classList.add("dream-theme-card");
+      card.setAttribute("type", "button");
+      card.setAttribute("role", "menuitem");
+      card.dataset.themeId = theme.id;
+      const isCurrent = theme.id === themeCatalog.activeThemeId || theme.active === true;
+      card.setAttribute("aria-current", isCurrent ? "true" : "false");
+      card.setAttribute("aria-label", `${theme.name}${isCurrent ? ", current theme" : ""}`);
+      if (typeof theme.accent === "string") card.style.setProperty("--dream-theme-card-accent", theme.accent);
+      const unavailable = theme.available !== true;
+      if (unavailable || pendingRequestId) card.setAttribute("disabled", "");
+
+      if (typeof theme.thumbnailDataUrl === "string" &&
+          /^data:image\/[\w.+-]+(?:;[^,]*)?;base64,/i.test(theme.thumbnailDataUrl)) {
+        const image = document.createElement("img");
+        image.classList.add("dream-theme-card-image");
+        image.setAttribute("src", theme.thumbnailDataUrl);
+        image.setAttribute("alt", `${theme.name} theme preview`);
+        image.setAttribute("loading", "lazy");
+        image.setAttribute("draggable", "false");
+        card.appendChild(image);
+      } else {
+        const placeholder = document.createElement("span");
+        placeholder.classList.add("dream-theme-card-image", "dream-theme-card-placeholder");
+        placeholder.setAttribute("aria-hidden", "true");
+        card.appendChild(placeholder);
+      }
+
+      const name = document.createElement("span");
+      name.classList.add("dream-theme-card-name");
+      name.textContent = theme.name;
+      card.appendChild(name);
+      if (unavailable || isCurrent) {
+        const status = document.createElement("span");
+        status.classList.add("dream-theme-card-status");
+        status.textContent = unavailable ? (theme.error || "Unavailable") : "Current";
+        card.appendChild(status);
+      }
+      card.addEventListener("pointerenter", () => card.classList.add("dream-theme-card-hover"));
+      card.addEventListener("pointerleave", () => card.classList.remove("dream-theme-card-hover"));
+      card.addEventListener("click", () => {
+        if (pendingRequestId || unavailable) return;
+        const binding = window.__codexDreamSkinThemeSwitch;
+        if (typeof binding !== "function") {
+          themeMenuError = "Theme switching is unavailable";
+          renderThemeMenu();
+          return;
+        }
+        const requestId = `theme-${Date.now()}-${++themeRequestCounter}`;
+        const request = { action: "switchTheme", requestId, themeId: theme.id };
+        pendingRequestId = requestId;
+        themeMenuError = "";
+        renderThemeMenu();
+        try {
+          binding(JSON.stringify(request));
+        } catch {
+          pendingRequestId = null;
+          themeMenuError = "Theme switch failed";
+          renderThemeMenu();
+        }
+      });
+      grid.appendChild(card);
+    }
+    menu.appendChild(grid);
+    document.body.appendChild(menu);
+  };
+
+  const openThemeMenu = () => {
+    const capsule = document.getElementById(THEME_SWITCHER_ID);
+    if (!capsule || themeMenuOpen) return Boolean(capsule);
+    clearThemeCloseTimer();
+    themeMenuOpen = true;
+    themeMenuError = "";
+    capsule.setAttribute("aria-expanded", "true");
+    renderThemeMenu();
+    const state = window[STATE_KEY];
+    if (state && !state.outsideThemePointerHandler) {
+      state.outsideThemePointerHandler = (event) => {
+        const activeCapsule = document.getElementById(THEME_SWITCHER_ID);
+        const activeMenu = document.getElementById(THEME_MENU_ID);
+        if (activeCapsule?.contains?.(event.target) || activeMenu?.contains?.(event.target)) return;
+        closeThemeMenu();
+      };
+      document.addEventListener("pointerdown", state.outsideThemePointerHandler);
+    }
+    return true;
+  };
+
+  const setThemeCatalog = (value) => {
+    if (!value || !Array.isArray(value.themes)) return false;
+    themeCatalog = {
+      activeThemeId: typeof value.activeThemeId === "string" ? value.activeThemeId : null,
+      themes: value.themes.slice(),
+    };
+    updateThemeCapsule();
+    renderThemeMenu();
+    return true;
+  };
+
+  const resolveThemeSwitch = (result) => {
+    if (!result || typeof result !== "object" || result.requestId !== pendingRequestId) return false;
+    pendingRequestId = null;
+    if (result.ok === true && typeof result.themeId === "string") {
+      themeCatalog = {
+        activeThemeId: result.themeId,
+        themes: themeCatalog.themes.map((theme) => ({
+          ...theme,
+          active: theme.id === result.themeId,
+          name: theme.id === result.themeId && typeof result.name === "string" ? result.name : theme.name,
+        })),
+      };
+      themeMenuError = "";
+      updateThemeCapsule();
+      renderThemeMenu();
+      themeCloseTimer = setTimeout(() => {
+        themeCloseTimer = null;
+        closeThemeMenu();
+      }, 500);
+      return true;
+    }
+    themeMenuError = typeof result.message === "string" && result.message ? result.message : "Theme switch failed";
+    renderThemeMenu();
+    return false;
+  };
+
+  const ensureThemeSwitcher = () => {
+    let capsule = document.getElementById(THEME_SWITCHER_ID);
+    const toolbar = findHelpToolbar();
+    const parent = toolbar || document.body;
+    if (!capsule || capsule.parentElement !== parent) {
+      capsule?.remove();
+      capsule = document.createElement("button");
+      capsule.id = THEME_SWITCHER_ID;
+      capsule.setAttribute("type", "button");
+      capsule.setAttribute("aria-haspopup", "menu");
+      capsule.setAttribute("aria-expanded", themeMenuOpen ? "true" : "false");
+      if (!toolbar) {
+        capsule.classList.add("dream-theme-switcher-fallback");
+        capsule.style.right = "152px";
+      }
+      capsule.appendChild(createSparkleIcon());
+      const label = document.createElement("span");
+      label.classList.add("dream-theme-switcher-label");
+      capsule.appendChild(label);
+      const chevron = createSvgElement("svg", {
+        viewBox: "0 0 12 8",
+        width: "12",
+        height: "8",
+        fill: "none",
+        "aria-hidden": "true",
+      });
+      chevron.classList.add("dream-theme-switcher-chevron");
+      chevron.appendChild(createSvgElement("path", {
+        d: "m1.5 1.5 4.5 4 4.5-4",
+        stroke: "currentColor",
+        "stroke-width": "1.5",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }));
+      capsule.appendChild(chevron);
+      capsule.addEventListener("click", () => {
+        if (themeMenuOpen) closeThemeMenu();
+        else openThemeMenu();
+      });
+      parent.appendChild(capsule);
+    }
+    updateThemeCapsule();
+  };
+
+  const removeThemeSwitcherDom = () => {
+    closeThemeMenu();
+    document.getElementById(THEME_SWITCHER_ID)?.remove();
+  };
+
+  const destroyThemeSwitcher = () => {
+    removeThemeSwitcherDom();
+    pendingRequestId = null;
+    themeCatalog = { activeThemeId: null, themes: [] };
+    const state = window[STATE_KEY];
+    if (!state || state.installToken !== installToken) return;
+    for (const key of [
+      "setThemeCatalog", "resolveThemeSwitch", "openThemeMenu", "closeThemeMenu",
+      "destroyThemeSwitcher", "outsideThemePointerHandler",
+    ]) delete state[key];
+  };
+
   const clearSkinDom = () => {
+    removeThemeSwitcherDom();
     const root = document.documentElement;
     root?.classList.remove(...ROOT_CLASSES);
     for (const property of ROOT_PROPERTIES) root?.style.removeProperty(property);
@@ -448,12 +763,14 @@
       document.body.appendChild(chrome);
     }
     chrome.classList.toggle("dream-home-shell", Boolean(home));
+    ensureThemeSwitcher();
   };
 
   const cleanup = () => {
     const state = window[STATE_KEY];
     if (state?.installToken !== installToken) return false;
     window.__CODEX_DREAM_SKIN_DISABLED__ = true;
+    destroyThemeSwitcher();
     clearSkinDom();
     state?.observer?.disconnect();
     if (state?.timer) clearInterval(state.timer);
@@ -487,6 +804,9 @@
   window[STATE_KEY] = {
     ensure, cleanup, observer, timer, scheduler, artUrl, artUrls, currentArtUrl: null,
     currentScene: null, profile, config, installToken, version: "1.2.0",
+    setThemeCatalog, resolveThemeSwitch, openThemeMenu, closeThemeMenu, destroyThemeSwitcher,
+    outsideThemePointerHandler: null,
+    get pendingRequestId() { return pendingRequestId; },
   };
   ensure();
   analyzeArt().then((result) => {
