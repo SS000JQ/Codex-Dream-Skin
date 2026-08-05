@@ -529,6 +529,10 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Injector one-shot Browser ID regression test failed.' }
   & $node.Path (Join-Path $PSScriptRoot 'image-metadata.test.mjs')
   if ($LASTEXITCODE -ne 0) { throw 'Image metadata regression test failed.' }
+  & $node.Path (Join-Path $PSScriptRoot 'usage-core.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Dashboard usage aggregation regression test failed.' }
+  & $node.Path (Join-Path $PSScriptRoot 'dashboard-server.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Dashboard server regression test failed.' }
 
   Write-Host 'PASS: config transactions, restore scoping, state safety, argument quoting, and loopback CDP validation.'
 } finally {
