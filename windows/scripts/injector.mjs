@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readImageMetadata } from "./image-metadata.mjs";
+import {
+  createThemeCatalogService,
+  validateThemeSwitchMessage,
+} from "./theme-catalog.mjs";
+
+export { readImageMetadata };
 
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
@@ -12,6 +18,236 @@ const MAX_ART_BYTES = 16 * 1024 * 1024;
 const STRONG_THEME_AUDIT_MS = 30000;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 const BROWSER_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
+
+export const THEME_SWITCH_BINDING = "__codexDreamSkinThemeSwitch";
+
+const THEME_SWITCH_ERRORS = Object.freeze({
+  "invalid-request": "Invalid theme switch request.",
+  busy: "A theme switch is already in progress.",
+  unavailable: "Theme is unavailable.",
+  "switch-failed": "Theme switch failed.",
+});
+
+function rendererJsonLiteral(value) {
+  const literal = JSON.stringify(value);
+  if (literal === undefined) throw new Error("Renderer callback value is not serializable");
+  return literal.replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+export function pushThemeCatalog(session, catalog) {
+  const literal = rendererJsonLiteral(catalog);
+  return session.evaluate(
+    `window.__CODEX_DREAM_SKIN_STATE__?.setThemeCatalog?.(${literal})`,
+  );
+}
+
+export function pushThemeSwitchResult(session, result) {
+  const literal = rendererJsonLiteral(result);
+  return session.evaluate(
+    `window.__CODEX_DREAM_SKIN_STATE__?.resolveThemeSwitch?.(${literal})`,
+  );
+}
+
+function fixedThemeSwitchError(code, requestId = null) {
+  return {
+    ok: false,
+    requestId,
+    code,
+    message: THEME_SWITCH_ERRORS[code],
+  };
+}
+
+function safeThemeSwitchSuccess(request, result) {
+  if (!result || result.ok !== true || result.themeId !== request.themeId ||
+      typeof result.name !== "string" || result.name.length < 1 || result.name.length > 120 ||
+      /[\u0000-\u001f]/.test(result.name)) {
+    throw new Error("Theme service returned an invalid switch result");
+  }
+  return {
+    ok: true,
+    requestId: request.requestId,
+    themeId: result.themeId,
+    name: result.name,
+  };
+}
+
+function themeSwitchFailureCode(error) {
+  const message = error?.message ?? "";
+  if (/^Theme switch is already in progress \(busy\)$/i.test(message)) return "busy";
+  if (/^Theme ID is (?:invalid|unknown|unavailable)\b/i.test(message)) return "unavailable";
+  return "switch-failed";
+}
+
+export async function attachThemeSwitchBinding({
+  session,
+  service,
+  getAppearance,
+  isActive,
+}) {
+  if (!session || typeof session.send !== "function" || typeof session.on !== "function" ||
+      typeof session.evaluate !== "function" || !service ||
+      typeof service.switchTheme !== "function" || typeof getAppearance !== "function" ||
+      typeof isActive !== "function") {
+    throw new Error("Theme switch binding adapters are required");
+  }
+  if (!Number.isInteger(session.defaultExecutionContextId)) {
+    throw new Error("Verified renderer execution context is unavailable");
+  }
+
+  let disposed = false;
+  let switchInFlight = false;
+  let lastAppearance = null;
+  await session.send("Runtime.addBinding", { name: THEME_SWITCH_BINDING });
+
+  const canHandle = async (event) => !disposed &&
+    event?.name === THEME_SWITCH_BINDING &&
+    Number.isInteger(event.executionContextId) &&
+    event.executionContextId === session.defaultExecutionContextId &&
+    await isActive();
+
+  const listener = async (event) => {
+    if (!await canHandle(event)) return;
+    let request;
+    try {
+      request = validateThemeSwitchMessage(event.payload);
+    } catch {
+      if (await canHandle(event)) {
+        await pushThemeSwitchResult(session, fixedThemeSwitchError("invalid-request"));
+      }
+      return;
+    }
+    if (switchInFlight) {
+      if (await canHandle(event)) {
+        await pushThemeSwitchResult(
+          session,
+          fixedThemeSwitchError("busy", request.requestId),
+        );
+      }
+      return;
+    }
+
+    switchInFlight = true;
+    try {
+      const switched = await service.switchTheme(request.themeId);
+      const success = safeThemeSwitchSuccess(request, switched);
+      if (!await canHandle(event)) return;
+      if (switched.catalog) await pushThemeCatalog(session, switched.catalog);
+      if (!await canHandle(event)) return;
+      await pushThemeSwitchResult(session, success);
+    } catch (error) {
+      if (await canHandle(event)) {
+        await pushThemeSwitchResult(
+          session,
+          fixedThemeSwitchError(themeSwitchFailureCode(error), request.requestId),
+        );
+      }
+    } finally {
+      switchInFlight = false;
+    }
+  };
+
+  const unsubscribe = session.on("Runtime.bindingCalled", listener);
+  return {
+    async refresh({ force = false } = {}) {
+      if (disposed || typeof service.list !== "function" || !await isActive()) return false;
+      const appearance = await getAppearance();
+      if (appearance !== "light" && appearance !== "dark") return false;
+      if (!force && appearance === lastAppearance) return false;
+      const catalog = await service.list({ appearance });
+      if (disposed || !await isActive()) return false;
+      await pushThemeCatalog(session, catalog);
+      lastAppearance = appearance;
+      return true;
+    },
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (typeof unsubscribe === "function") unsubscribe();
+      await session.send("Runtime.removeBinding", { name: THEME_SWITCH_BINDING }).catch(() => {});
+    },
+  };
+}
+
+export function createThemeBindingLifecycle({
+  verifySession,
+  createService,
+  createBinding,
+}) {
+  if (typeof verifySession !== "function" || typeof createService !== "function" ||
+      typeof createBinding !== "function") {
+    throw new Error("Theme binding lifecycle adapters are required");
+  }
+
+  const bindings = new Map();
+  let service = null;
+
+  const disposeUnusedService = async () => {
+    if (bindings.size || !service) return;
+    const unusedService = service;
+    service = null;
+    await unusedService.dispose?.();
+  };
+
+  const remove = async (id) => {
+    const binding = bindings.get(id);
+    bindings.delete(id);
+    await binding?.dispose();
+    await disposeUnusedService();
+  };
+
+  const isVerified = async (id, session) => {
+    try {
+      return Boolean(await verifySession(id, session));
+    } catch {
+      return false;
+    }
+  };
+
+  return {
+    async reconcile(id, session, { force = false } = {}) {
+      if (!await isVerified(id, session)) {
+        await remove(id);
+        return false;
+      }
+      let binding = bindings.get(id);
+      if (!binding) {
+        service ??= createService();
+        try {
+          binding = await createBinding({ id, session, service });
+          bindings.set(id, binding);
+        } catch (error) {
+          await disposeUnusedService();
+          throw error;
+        }
+      }
+      try {
+        await binding.refresh({ force });
+      } catch (error) {
+        if (!await isVerified(id, session)) {
+          await remove(id);
+          return false;
+        }
+        throw error;
+      }
+      return true;
+    },
+    remove,
+    async dispose() {
+      for (const id of [...bindings.keys()]) await remove(id);
+      await disposeUnusedService();
+    },
+  };
+}
+
+export function dispatchCdpListeners(listeners, params) {
+  for (const listener of listeners ?? []) {
+    try {
+      Promise.resolve(listener(params)).catch(() => {});
+    } catch {
+      // Renderer navigation or teardown must not escape the CDP dispatch boundary.
+    }
+  }
+}
 
 class CdpIdentityMismatchError extends Error {}
 
@@ -97,6 +333,9 @@ class CdpSession {
     this.pending = new Map();
     this.listeners = new Map();
     this.closed = false;
+    this.mainFrameId = null;
+    this.defaultExecutionContexts = new Map();
+    this.defaultExecutionContextId = null;
   }
 
   async open() {
@@ -120,6 +359,9 @@ class CdpSession {
     });
     await this.send("Runtime.enable");
     await this.send("Page.enable");
+    const frameTree = await this.send("Page.getFrameTree");
+    this.mainFrameId = frameTree.frameTree?.frame?.id ?? null;
+    this.defaultExecutionContextId = this.defaultExecutionContexts.get(this.mainFrameId) ?? null;
     return this;
   }
 
@@ -131,6 +373,38 @@ class CdpSession {
       this.close();
       return;
     }
+    if (message.method === "Runtime.executionContextCreated") {
+      const context = message.params?.context;
+      if (Number.isInteger(context?.id) && context.auxData?.isDefault === true &&
+          typeof context.auxData?.frameId === "string") {
+        this.defaultExecutionContexts.set(context.auxData.frameId, context.id);
+        if (context.auxData?.frameId === this.mainFrameId) {
+          this.defaultExecutionContextId = context.id;
+        }
+      }
+    } else if (message.method === "Runtime.executionContextDestroyed") {
+      const destroyedId = message.params?.executionContextId;
+      for (const [frameId, contextId] of this.defaultExecutionContexts) {
+        if (contextId === destroyedId) this.defaultExecutionContexts.delete(frameId);
+      }
+      if (destroyedId === this.defaultExecutionContextId) this.defaultExecutionContextId = null;
+    } else if (message.method === "Runtime.executionContextsCleared") {
+      this.defaultExecutionContexts.clear();
+      this.defaultExecutionContextId = null;
+    } else if (message.method === "Page.frameNavigated") {
+      const frame = message.params?.frame;
+      if (typeof frame?.id === "string" && !frame.parentId) {
+        this.mainFrameId = frame.id;
+        this.defaultExecutionContextId = this.defaultExecutionContexts.get(frame.id) ?? null;
+      }
+    } else if (message.method === "Page.frameDetached") {
+      const frameId = message.params?.frameId;
+      this.defaultExecutionContexts.delete(frameId);
+      if (frameId === this.mainFrameId) {
+        this.mainFrameId = null;
+        this.defaultExecutionContextId = null;
+      }
+    }
     if (message.id) {
       const waiter = this.pending.get(message.id);
       if (!waiter) return;
@@ -140,13 +414,19 @@ class CdpSession {
       else waiter.resolve(message.result);
       return;
     }
-    for (const listener of this.listeners.get(message.method) ?? []) listener(message.params ?? {});
+    dispatchCdpListeners(this.listeners.get(message.method), message.params ?? {});
   }
 
   on(method, listener) {
     const listeners = this.listeners.get(method) ?? [];
     listeners.push(listener);
     this.listeners.set(method, listeners);
+    return () => {
+      const current = this.listeners.get(method) ?? [];
+      const next = current.filter((item) => item !== listener);
+      if (next.length) this.listeners.set(method, next);
+      else this.listeners.delete(method);
+    };
   }
 
   send(method, params = {}) {
@@ -304,7 +584,52 @@ function normalizedText(value, name, fallback, maxLength = 120) {
   return value;
 }
 
-async function loadTheme(themeDir) {
+const THEME_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+async function loadThemeImage(realThemeDir, relativePath, fieldName) {
+  const requestedPath = normalizedText(relativePath, fieldName, null, 240);
+  if (!requestedPath || path.isAbsolute(requestedPath)) {
+    throw new Error(`${fieldName} must be a relative path`);
+  }
+  const normalizedPath = path.normalize(requestedPath);
+  const imagePath = path.resolve(realThemeDir, normalizedPath);
+  const relativeImage = path.relative(realThemeDir, imagePath);
+  if (!relativeImage || relativeImage.startsWith("..") || path.isAbsolute(relativeImage)) {
+    throw new Error(`${fieldName} must remain inside the selected theme directory`);
+  }
+  const extension = path.extname(imagePath).toLowerCase();
+  if (!THEME_IMAGE_EXTENSIONS.has(extension)) {
+    throw new Error(`Unsupported ${fieldName} format: ${extension || "missing"}`);
+  }
+  const realImagePath = await fs.realpath(imagePath);
+  const realRelativeImage = path.relative(realThemeDir, realImagePath);
+  if (!realRelativeImage || realRelativeImage.startsWith("..") || path.isAbsolute(realRelativeImage)) {
+    throw new Error(`${fieldName} cannot escape through a link or junction`);
+  }
+  const imageStat = await fs.stat(realImagePath);
+  if (!imageStat.isFile()) throw new Error(`${fieldName} is not a file`);
+  if (imageStat.size < 1 || imageStat.size > MAX_ART_BYTES) {
+    throw new Error(`${fieldName} must be between 1 byte and ${MAX_ART_BYTES / 1024 / 1024} MB`);
+  }
+  const imageBytes = await fs.readFile(realImagePath);
+  if (imageBytes.length < 1 || imageBytes.length > MAX_ART_BYTES) {
+    throw new Error(`${fieldName} must be between 1 byte and ${MAX_ART_BYTES / 1024 / 1024} MB`);
+  }
+  const metadata = readImageMetadata(imageBytes, extension);
+  if (!metadata) {
+    throw new Error(`${fieldName} metadata is invalid or exceeds the 16384px / 50MP safety limit`);
+  }
+  return {
+    relativePath: relativeImage.split(path.sep).join("/"),
+    imagePath: realImagePath,
+    imageBytes,
+    imageStat,
+    extension,
+    metadata,
+  };
+}
+
+export async function loadTheme(themeDir) {
   const realThemeDir = await fs.realpath(themeDir);
   const themePath = path.join(realThemeDir, "theme.json");
   const themeText = await fs.readFile(themePath, "utf8");
@@ -312,29 +637,15 @@ async function loadTheme(themeDir) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Theme root must be an object");
   }
-  const image = normalizedText(raw.image, "image", null, 240);
-  if (!image || path.isAbsolute(image)) throw new Error("Theme image must be a relative path");
-  const imagePath = path.resolve(realThemeDir, image);
-  const relativeImage = path.relative(realThemeDir, imagePath);
-  if (!relativeImage || relativeImage.startsWith("..") || path.isAbsolute(relativeImage)) {
-    throw new Error("Theme image must remain inside the selected theme directory");
-  }
-  const extension = path.extname(imagePath).toLowerCase();
-  if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
-    throw new Error(`Unsupported theme image format: ${extension || "missing"}`);
-  }
-  const realImagePath = await fs.realpath(imagePath);
-  const realRelativeImage = path.relative(realThemeDir, realImagePath);
-  if (!realRelativeImage || realRelativeImage.startsWith("..") || path.isAbsolute(realRelativeImage)) {
-    throw new Error("Theme image cannot escape through a link or junction");
-  }
   const art = raw.art && typeof raw.art === "object" && !Array.isArray(raw.art) ? raw.art : {};
   const palette = raw.palette && typeof raw.palette === "object" && !Array.isArray(raw.palette)
     ? raw.palette : {};
+  const colors = raw.colors && typeof raw.colors === "object" && !Array.isArray(raw.colors)
+    ? raw.colors : {};
   const theme = {
     id: normalizedText(raw.id, "id", "custom", 80),
     name: normalizedText(raw.name, "name", "Codex Dream Skin", 120),
-    image,
+    image: null,
     appearance: normalizedChoice(raw.appearance, "appearance", THEME_CHOICES.appearance, "auto"),
     art: {
       focusX: normalizedUnit(art.focusX, "art.focusX"),
@@ -344,59 +655,82 @@ async function loadTheme(themeDir) {
     },
     palette: {},
   };
+  const supportedColorPattern = /^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i;
+  const normalizedColors = {};
+  for (const key of ["accent", "secondary", "darkSurface", "lightSurface", "highlight", "spark"]) {
+    if (colors[key] === null || colors[key] === undefined || colors[key] === "") continue;
+    if (typeof colors[key] !== "string" || !supportedColorPattern.test(colors[key].trim())) {
+      throw new Error(`colors.${key} is not a supported CSS color`);
+    }
+    normalizedColors[key] = colors[key].trim();
+  }
+  if (Object.keys(normalizedColors).length) theme.colors = normalizedColors;
+  const assetRequests = {
+    background: [raw.image, "image"],
+    homeDark: [art.homeDark, "art.homeDark"],
+    homeLight: [art.homeLight, "art.homeLight"],
+    taskAmbient: [art.taskAmbient, "art.taskAmbient"],
+  };
+  const assetKeys = Object.keys(assetRequests).filter((key) => assetRequests[key][0] !== null &&
+    assetRequests[key][0] !== undefined && assetRequests[key][0] !== "").sort();
+  if (!assetKeys.includes("background")) throw new Error("image must be a relative path");
+  const loadedAssets = await Promise.all(assetKeys.map(async (key) => [
+    key,
+    await loadThemeImage(realThemeDir, ...assetRequests[key]),
+  ]));
+  const assets = Object.fromEntries(loadedAssets);
+  theme.image = assets.background.relativePath;
+  for (const key of ["homeLight", "homeDark", "taskAmbient"]) {
+    if (assets[key]) theme.art[key] = assets[key].relativePath;
+  }
   if (typeof palette.accent === "string" && palette.accent.trim()) {
     const accent = palette.accent.trim();
-    if (!/^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch|oklab)\([^;{}]{1,96}\))$/i.test(accent)) {
+    if (!supportedColorPattern.test(accent)) {
       throw new Error("palette.accent is not a supported CSS color");
     }
     theme.palette.accent = accent;
   }
-  const [themeStat, imageStat] = await Promise.all([fs.stat(themePath), fs.stat(realImagePath)]);
-  if (!imageStat.isFile()) throw new Error("Theme image is not a file");
-  if (imageStat.size < 1) throw new Error("Theme image cannot be empty");
-  if (imageStat.size > MAX_ART_BYTES) {
-    throw new Error(`Theme image exceeds the ${MAX_ART_BYTES / 1024 / 1024} MB limit`);
-  }
-  const imageBytes = await fs.readFile(realImagePath);
-  if (imageBytes.length < 1 || imageBytes.length > MAX_ART_BYTES) {
-    throw new Error(`Theme image must be between 1 byte and ${MAX_ART_BYTES / 1024 / 1024} MB`);
-  }
-  const artMetadata = readImageMetadata(imageBytes, extension);
-  if (!artMetadata) {
-    throw new Error("Theme image metadata is invalid or exceeds the 16384px / 50MP safety limit");
-  }
-  theme.artMetadata = artMetadata;
-  const fingerprint = createHash("sha256")
-    .update(themeText, "utf8")
-    .update("\0")
-    .update(imageBytes)
-    .digest("hex");
+  const themeStat = await fs.stat(themePath);
+  theme.artMetadata = assets.background.metadata;
+  const hash = createHash("sha256").update(themeText, "utf8");
+  for (const key of assetKeys) hash.update("\0").update(key).update("\0").update(assets[key].imageBytes);
+  const fingerprint = hash.digest("hex");
+  const sourceStamp = [themeStat, ...assetKeys.map((key) => assets[key].imageStat)]
+    .map((stat) => `${stat.size}:${stat.mtimeMs}`).join(":");
   return {
     theme,
     themePath,
-    imagePath: realImagePath,
-    imageBytes,
+    assets,
+    assetKeys,
     fingerprint,
-    sourceStamp: `${themeStat.size}:${themeStat.mtimeMs}:${imageStat.size}:${imageStat.mtimeMs}`,
+    sourceStamp,
   };
 }
 
-async function loadPayload(themeDir = path.join(root, "assets"), candidateTheme = null) {
+export async function loadPayload(themeDir = path.join(root, "assets"), candidateTheme = null) {
   const loadedTheme = candidateTheme ?? await loadTheme(themeDir);
   const [css, template] = await Promise.all([
     fs.readFile(path.join(root, "assets", "dream-skin.css"), "utf8"),
     fs.readFile(path.join(root, "assets", "renderer-inject.js"), "utf8"),
   ]);
-  const extension = path.extname(loadedTheme.imagePath).toLowerCase();
-  const mime = extension === ".jpg" || extension === ".jpeg" ? "image/jpeg"
-    : extension === ".webp" ? "image/webp" : "image/png";
-  const artDataUrl = `data:${mime};base64,${loadedTheme.imageBytes.toString("base64")}`;
+  const artDataUrls = Object.fromEntries(loadedTheme.assetKeys.map((key) => {
+    const asset = loadedTheme.assets[key];
+    const mime = asset.extension === ".jpg" || asset.extension === ".jpeg" ? "image/jpeg"
+      : asset.extension === ".webp" ? "image/webp" : "image/png";
+    return [key, `data:${mime};base64,${asset.imageBytes.toString("base64")}`];
+  }));
+  const artPayload = loadedTheme.assetKeys.length === 1
+    ? artDataUrls.background
+    : artDataUrls;
   const payload = template
     .replace("__DREAM_CSS_JSON__", JSON.stringify(css))
-    .replace("__DREAM_ART_JSON__", JSON.stringify(artDataUrl))
+    .replace("__DREAM_ART_JSON__", JSON.stringify(artPayload))
     .replace("__DREAM_THEME_JSON__", JSON.stringify(loadedTheme.theme));
-  const { imageBytes: _imageBytes, ...themeState } = loadedTheme;
-  return { ...themeState, payload };
+  const { assets, ...themeState } = loadedTheme;
+  const assetSources = Object.fromEntries(loadedTheme.assetKeys.map((key) => [key, {
+    imagePath: assets[key].imagePath,
+  }]));
+  return { ...themeState, assets: assetSources, payload };
 }
 
 async function fileExists(filePath) {
@@ -410,11 +744,11 @@ async function fileExists(filePath) {
 }
 
 async function readThemeSourceStamp(loadedTheme) {
-  const [themeStat, imageStat] = await Promise.all([
+  const stats = await Promise.all([
     fs.stat(loadedTheme.themePath),
-    fs.stat(loadedTheme.imagePath),
+    ...loadedTheme.assetKeys.map((key) => fs.stat(loadedTheme.assets[key].imagePath)),
   ]);
-  return `${themeStat.size}:${themeStat.mtimeMs}:${imageStat.size}:${imageStat.mtimeMs}`;
+  return stats.map((stat) => `${stat.size}:${stat.mtimeMs}`).join(":");
 }
 
 async function probeSession(session) {
@@ -445,6 +779,23 @@ async function waitForCodexProbe(session, timeoutMs = 1800) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return probe;
+}
+
+async function rendererAppearance(session) {
+  return session.evaluate(`(() => {
+    const classes = document.documentElement?.classList;
+    if (classes?.contains('dream-theme-light')) return 'light';
+    if (classes?.contains('dream-theme-dark')) return 'dark';
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  })()`);
+}
+
+function managedThemeCatalogContext(themeDir) {
+  const activeThemeDir = path.resolve(themeDir);
+  if (path.basename(activeThemeDir) !== "active-theme") return null;
+  const stateRoot = path.dirname(activeThemeDir);
+  if (path.resolve(stateRoot, "active-theme") !== activeThemeDir) return null;
+  return { stateRoot, skillRoot: root };
 }
 
 async function connectTarget(target, port) {
@@ -697,6 +1048,7 @@ async function runWatch(options) {
   const fallbackTargets = new Map();
   const fallbackListeners = new Set();
   const targetFailures = new Map();
+  const managedThemeContext = managedThemeCatalogContext(options.themeDir);
   let stopping = false;
   let listFailures = 0;
   let lastListErrorLogAt = 0;
@@ -705,6 +1057,31 @@ async function runWatch(options) {
   let loadedPayload = null;
   let paused = false;
   const stop = () => { stopping = true; };
+  const verifyThemeSession = async (id, session) => {
+    if (paused || stopping || sessions.get(id) !== session || session.closed) return false;
+    return Boolean((await probeSession(session).catch(() => null))?.codex);
+  };
+  const themeBindingLifecycle = managedThemeContext ? createThemeBindingLifecycle({
+    verifySession: verifyThemeSession,
+    createService: () => createThemeCatalogService({
+      ...managedThemeContext,
+      readTheme: loadTheme,
+    }),
+    createBinding: ({ id, session, service }) => attachThemeSwitchBinding({
+      session,
+      service,
+      getAppearance: () => rendererAppearance(session),
+      isActive: () => verifyThemeSession(id, session),
+    }),
+  }) : null;
+  const reconcileThemeBinding = async (id, session, { force = false } = {}) => {
+    try {
+      return await themeBindingLifecycle?.reconcile(id, session, { force }) ?? false;
+    } catch {
+      console.error(`[dream-skin] theme catalog refresh unavailable for ${id}`);
+      return false;
+    }
+  };
   const rejectTarget = (target, baseDelayMs, error = null) => {
     const previous = targetFailures.get(target.id) ?? { failures: 0, lastLogAt: 0 };
     const failures = previous.failures + 1;
@@ -800,6 +1177,7 @@ async function runWatch(options) {
           try {
             const previousEarlyScript = earlyScripts.get(id);
             if (paused) {
+              await themeBindingLifecycle?.remove(id);
               await removeFromSession(session);
               await removeEarlyPayload(session, previousEarlyScript);
               earlyScripts.delete(id);
@@ -824,6 +1202,7 @@ async function runWatch(options) {
               else earlyScripts.delete(id);
               await removeEarlyPayload(session, previousEarlyScript);
               await applyToSession(session, loadedPayload.payload);
+              await reconcileThemeBinding(id, session, { force: true });
             }
           } catch (error) {
             console.error(`[dream-skin] live theme update failed for ${id}: ${error.message}`);
@@ -831,11 +1210,17 @@ async function runWatch(options) {
             earlyScripts.delete(id);
             fallbackTargets.delete(id);
             fallbackListeners.delete(id);
+            await themeBindingLifecycle?.remove(id);
             session.close();
             sessions.delete(id);
           }
         }
+        if (paused) await themeBindingLifecycle?.dispose();
         console.log(paused ? "[dream-skin] paused" : `[dream-skin] active theme ${loadedPayload.theme.id}`);
+      }
+
+      if (!paused) {
+        for (const [id, session] of sessions) await reconcileThemeBinding(id, session);
       }
 
       const activeIds = new Set(targets.map((target) => target.id));
@@ -844,6 +1229,7 @@ async function runWatch(options) {
       }
       for (const [id, session] of sessions) {
         if (!activeIds.has(id) || session.closed) {
+          await themeBindingLifecycle?.remove(id);
           await removeEarlyPayload(session, earlyScripts.get(id));
           earlyScripts.delete(id);
           fallbackTargets.delete(id);
@@ -899,11 +1285,13 @@ async function runWatch(options) {
           if (paused) await removeFromSession(session);
           else if (!earlyApplied) await applyToSession(session, loadedPayload.payload);
           sessions.set(target.id, session);
+          if (!paused) await reconcileThemeBinding(target.id, session, { force: true });
           if (earlyScriptId) earlyScripts.set(target.id, earlyScriptId);
           targetFailures.delete(target.id);
           console.log(`[dream-skin] injected target ${target.id}`);
         } catch (error) {
           await removeEarlyPayload(session, earlyScriptId);
+          await themeBindingLifecycle?.remove(target.id);
           fallbackTargets.delete(target.id);
           fallbackListeners.delete(target.id);
           session?.close();
@@ -915,6 +1303,7 @@ async function runWatch(options) {
     }
   } finally {
     identityAnchor.close();
+    await themeBindingLifecycle?.dispose();
     for (const [id, session] of sessions) {
       await removeEarlyPayload(session, earlyScripts.get(id));
       session.close();
@@ -974,6 +1363,7 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
   console.log(JSON.stringify({ pass: true, version: SKIN_VERSION, test: "loopback-cdp-validation" }));
   } else if (options.mode === "check-payload") {
     const loaded = await loadPayload(options.themeDir);
+    const currentSourceStamp = await readThemeSourceStamp(loaded);
     const unresolved = ["__DREAM_CSS_JSON__", "__DREAM_ART_JSON__", "__DREAM_THEME_JSON__"]
       .some((placeholder) => loaded.payload.includes(placeholder));
     if (unresolved) {
@@ -985,8 +1375,17 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
       payloadBytes: Buffer.byteLength(loaded.payload),
       themeId: loaded.theme.id,
       appearance: loaded.theme.appearance,
+      assetKeys: loaded.assetKeys,
+      artPayloadKind: loaded.assetKeys.length === 1 ? "string" : "map",
+      fingerprint: loaded.fingerprint,
+      sourceStamp: loaded.sourceStamp,
+      currentSourceStamp,
       art: loaded.theme.art,
       artMetadata: loaded.theme.artMetadata ?? null,
+      colors: loaded.theme.colors,
+      payloadHasNormalizedColors: loaded.theme.colors
+        ? loaded.payload.includes(JSON.stringify(loaded.theme.colors).slice(1, -1))
+        : false,
     }));
   } else if (options.mode === "watch") await runWatch(options);
   else await runOneShot(options);

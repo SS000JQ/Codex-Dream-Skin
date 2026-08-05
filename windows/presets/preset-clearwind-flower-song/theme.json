@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "clearwind-flower-song",
+  "name": "晴风花语",
+  "image": "task-ambient.png",
+  "appearance": "auto",
+  "art": {
+    "homeLight": "home-light.png",
+    "homeDark": "home-dark.png",
+    "taskAmbient": "task-ambient.png",
+    "focusX": 0.78,
+    "focusY": 0.36,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "colors": {
+    "accent": "#36B9D4",
+    "secondary": "#8D7BE8",
+    "darkSurface": "#101A38",
+    "lightSurface": "#F3FAFC",
+    "highlight": "#F2C94C",
+    "spark": "#F4A7D3"
+  }
+}
