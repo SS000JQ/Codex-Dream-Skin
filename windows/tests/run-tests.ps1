@@ -1199,6 +1199,8 @@ console.log = (value) => originalLog(JSON.stringify({
   if ($LASTEXITCODE -ne 0) { throw 'Dashboard usage aggregation regression test failed.' }
   & $node.Path (Join-Path $PSScriptRoot 'dashboard-server.test.mjs')
   if ($LASTEXITCODE -ne 0) { throw 'Dashboard server regression test failed.' }
+  & $node.Path (Join-Path $PSScriptRoot 'dashboard-ui.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Dashboard visual-layer regression test failed.' }
 
   Write-Host 'PASS: config transactions, restore scoping, state safety, argument quoting, and loopback CDP validation.'
 } finally {

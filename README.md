@@ -71,6 +71,16 @@ powershell -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-skin.ps
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
 ```
 
+Dashboard 软件可单独启动，用于只读显示本地 Codex 用量、当前供应商和主题入口：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\windows\scripts\start-dashboard.ps1
+powershell -ExecutionPolicy Bypass -File .\windows\scripts\install-dashboard-shortcut.ps1
+powershell -ExecutionPolicy Bypass -File .\windows\scripts\stop-dashboard.ps1
+```
+
+Dashboard 不修改 `config.toml`、`auth.json`、API Key 或 WindowsApps；第三方余额未启用安全适配器时会明确显示不可用。
+
 启动后可直接从「已保存主题 → 桥本有菜」切换；不需要跨目录手动导入。托盘里的「更换背景图」仍可导入你自己的纯背景，保存后继续一键切换。
 
 > 可下载的用户源图是 [`docs/images/presets/romantic-rose-source.png`](./docs/images/presets/romantic-rose-source.png)（`1672 × 941`）；macOS 一键预设使用 [`macos/presets/preset-romantic-rose/background.jpg`](./macos/presets/preset-romantic-rose/background.jpg)（规范化派生 `2560 × 1440`）。上面两个效果图包含真实 UI，**只作预览，绝不能当背景导入**。背景为用户提供的 AI 生成示例，不代表 OpenAI/Codex 官方视觉或背书；公开再分发前请确认人物与素材权利。

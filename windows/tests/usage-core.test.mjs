@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import {
+  calculateCostUsd,
   collectUsageFromSessionDirectory,
   parseSessionJsonl,
 } from "../dashboard/usage-core.mjs";
@@ -138,8 +139,30 @@ const unknownModel = parseSessionJsonl([
     info: { total_token_usage: { input_tokens: 10, output_tokens: 1 } },
   }),
 ].join("\n"), { fileId: "unknown.jsonl" });
-assert.equal(unknownModel.model, "unknown");
-assert.equal(unknownModel.usage[0].model, "unknown");
+  assert.equal(unknownModel.model, "unknown");
+  assert.equal(unknownModel.usage[0].model, "unknown");
+
+const pricing = new Map([
+  ["gpt-5.6-luna", {
+    input: 0.2,
+    output: 1.2,
+    cacheRead: 0.05,
+    cacheCreate: 0.25,
+  }],
+]);
+assert.equal(calculateCostUsd({ input: 100, output: 10, cacheRead: 40, cacheCreate: 5 }, pricing, "custom/gpt-5.6-luna"), 0.00002625);
+assert.equal(calculateCostUsd({ input: 100, output: 10, cacheRead: 40, cacheCreate: 5 }, pricing, "custom/unknown"), null);
+
+const unknownRoot = await fs.mkdtemp(path.join(os.tmpdir(), "dream-unknown-model-"));
+try {
+  await fs.writeFile(path.join(unknownRoot, "unknown.jsonl"), [
+    line("2026-08-06T01:00:00.000Z", "event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 10, output_tokens: 1 } } }),
+  ].join("\n"), "utf8");
+  const unknownAggregate = await collectUsageFromSessionDirectory(unknownRoot, { now: new Date("2026-08-06T02:00:00.000Z"), timeZone: "UTC", days: 1, hours: 2 });
+  assert.deepEqual(unknownAggregate.models, []);
+  assert.equal(unknownAggregate.meta.unknownModelFiles, 1);
+  assert.equal(unknownAggregate.meta.eventsCounted, 0);
+} finally { await fs.rm(unknownRoot, { recursive: true, force: true }); }
 
 const lateIdentity = parseSessionJsonl([
   line("2026-08-06T01:10:00.000Z", "event_msg", {
@@ -155,6 +178,15 @@ const lateIdentity = parseSessionJsonl([
 assert.equal(lateIdentity.usage[0].sessionId, "late-identity");
 assert.equal(lateIdentity.usage[0].modelProvider, "custom-provider");
 assert.equal(lateIdentity.usage[0].model, "provider-model");
+
+const switchedModel = parseSessionJsonl([
+  line("2026-08-06T01:20:00.000Z", "session_meta", { id: "switch", model_provider: "custom" }),
+  line("2026-08-06T01:21:00.000Z", "turn_context", { model: "model-a" }),
+  line("2026-08-06T01:22:00.000Z", "event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 100, output_tokens: 10 }, last_token_usage: { input_tokens: 100, output_tokens: 10 } } }),
+  line("2026-08-06T01:23:00.000Z", "turn_context", { model: "model-b" }),
+  line("2026-08-06T01:24:00.000Z", "event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: 100, output_tokens: 10 }, last_token_usage: { input_tokens: 20, output_tokens: 3 } } }),
+].join("\n"), { fileId: "switch.jsonl" });
+assert.deepEqual(switchedModel.usage.map(item => [item.model, item.total]), [["model-a", 110], ["model-b", 23]]);
 
 const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "dream-usage-core-"));
 try {
@@ -181,6 +213,7 @@ try {
     timeZone: "UTC",
     days: 2,
     hours: 4,
+    pricing,
   });
 
   assert.deepEqual(result.models, [
@@ -193,6 +226,7 @@ try {
       output: 17,
       cacheRead: 70,
       cacheCreate: 8,
+      costUsd: 0.0000423,
     },
     {
       id: "openai/gpt-5-codex",
@@ -203,20 +237,23 @@ try {
       output: 4,
       cacheRead: 2,
       cacheCreate: 0,
+      costUsd: null,
     },
   ]);
   assert.deepEqual(result.daily, [
-    { date: "2026-08-05", values: { "custom/gpt-5.6-luna": 177 } },
-    { date: "2026-08-06", values: { "openai/gpt-5-codex": 24 } },
+    { date: "2026-08-05", values: { "custom/gpt-5.6-luna": 177 }, costUsd: 0.0000423 },
+    { date: "2026-08-06", values: { "openai/gpt-5-codex": 24 }, costUsd: null },
   ]);
   assert.deepEqual(result.hourly, [
-    { hour: "2026-08-05T23:00", input: 160, output: 17, cacheRead: 70, cacheCreate: 8 },
-    { hour: "2026-08-06T00:00", input: 20, output: 4, cacheRead: 2, cacheCreate: 0 },
-    { hour: "2026-08-06T01:00", input: 0, output: 0, cacheRead: 0, cacheCreate: 0 },
-    { hour: "2026-08-06T02:00", input: 0, output: 0, cacheRead: 0, cacheCreate: 0 },
+    { hour: "2026-08-05T23:00", input: 160, output: 17, cacheRead: 70, cacheCreate: 8, costUsd: 0.0000423 },
+    { hour: "2026-08-06T00:00", input: 20, output: 4, cacheRead: 2, cacheCreate: 0, costUsd: null },
+    { hour: "2026-08-06T01:00", input: 0, output: 0, cacheRead: 0, cacheCreate: 0, costUsd: null },
+    { hour: "2026-08-06T02:00", input: 0, output: 0, cacheRead: 0, cacheCreate: 0, costUsd: null },
   ]);
   assert.deepEqual(result.meta, {
     source: "codex-session-jsonl",
+    costSource: "cc-switch-model-pricing",
+    costKind: "estimated",
     filesScanned: 2,
     eventsCounted: 3,
     invalidLines: 1,
