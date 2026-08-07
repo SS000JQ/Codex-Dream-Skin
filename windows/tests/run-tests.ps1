@@ -1201,6 +1201,12 @@ console.log = (value) => originalLog(JSON.stringify({
   if ($LASTEXITCODE -ne 0) { throw 'Dashboard server regression test failed.' }
   & $node.Path (Join-Path $PSScriptRoot 'dashboard-ui.test.mjs')
   if ($LASTEXITCODE -ne 0) { throw 'Dashboard visual-layer regression test failed.' }
+  & $node.Path (Join-Path $PSScriptRoot 'dashboard-exe.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Dashboard executable packaging contract test failed.' }
+  & $node.Path (Join-Path $PSScriptRoot 'dashboard-host.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Dashboard WebView2 host contract test failed.' }
+  & $node.Path (Join-Path $PSScriptRoot 'liquid-glass-preview.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Liquid Glass preview regression test failed.' }
 
   Write-Host 'PASS: config transactions, restore scoping, state safety, argument quoting, and loopback CDP validation.'
 } finally {

@@ -5,22 +5,62 @@
       --ink: #f6f7fb;
       --muted: #9aa3b5;
       --line: rgba(255,255,255,.13);
-      --panel: rgba(17, 21, 31, .90);
-      --panel-2: rgba(25, 30, 43, .88);
+      --panel: rgba(17, 21, 31, .22);
+      --panel-2: rgba(25, 30, 43, .28);
       --cyan: #7dd3fc;
       --violet: #b084ff;
       --pink: #ff4d80;
       --orange: #ff9d4d;
       --green: #33d17a;
       --blue: #4b8dff;
+      --glass-fill: rgba(8, 18, 34, .16);
+      --glass-fill-elevated: rgba(10, 22, 40, .20);
+      --glass-fill-strong: rgba(12, 24, 44, .26);
+      --glass-fill-window: rgba(63, 75, 87, .30);
+      --glass-fill-panel: rgba(26, 34, 44, .38);
+      --glass-fill-card: rgba(8, 14, 22, .48);
+      --glass-blur-micro: 6px;
+      --glass-blur-control: 10px;
+      --glass-blur-panel: 20px;
+      --glass-blur-strong: 30px;
+      --glass-saturation-micro: 120%;
+      --glass-saturation-control: 130%;
+      --glass-saturation-panel: 140%;
+      --glass-saturation-strong: 145%;
+      --glass-edge-width: 1.4px;
+      --glass-edge-strong: rgba(241, 246, 248, .32);
+      --glass-edge-soft: rgba(207, 226, 248, .12);
+      --glass-inner-highlight: rgba(255, 255, 255, .13);
+      --glass-inner-highlight-strong: rgba(255, 255, 255, .18);
+      --glass-shadow-soft: rgba(0, 0, 0, .12);
+      --glass-shadow: rgba(5, 11, 20, .22);
+      --glass-shadow-strong: rgba(3, 8, 16, .30);
+      --glass-text: rgba(255, 255, 255, .94);
+      --glass-text-strong: rgba(247, 250, 255, .96);
+      --glass-text-secondary: rgba(224, 232, 246, .72);
+      --glass-text-muted: rgba(255, 255, 255, .56);
+      --glass-radius-control: 9999px;
+      --glass-radius-small: 14px;
+      --glass-radius-card: 20px;
+      --glass-radius-panel: 24px;
+      --glass-transition-fast: 140ms;
+      --glass-transition-normal: 220ms;
     }
     * { box-sizing: border-box; }
-    .preview-shell { position: relative; isolation: isolate; width: 100%; max-width: 100vw; min-width: 0; overflow-x: hidden; padding: 8px; font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; color: var(--ink); }
-    .preview-shell::before { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 12% 4%, rgba(88,190,255,.26), transparent 31%), radial-gradient(ellipse at 88% 98%, rgba(181,112,255,.23), transparent 35%), radial-gradient(ellipse at 52% 42%, rgba(35,86,145,.13), transparent 48%); filter: blur(34px) saturate(130%); }
-    .window { --theme-accent: #7dd3fc; --theme-accent-2: #b084ff; --theme-glow: rgba(125,211,252,.22); --theme-glow-2: rgba(176,132,255,.20); --cyan: var(--theme-accent); --violet: var(--theme-accent-2); position: relative; width: 100%; max-width: 1180px; height: 720px; margin: 0 auto; overflow: hidden; border: 1px solid rgba(255,255,255,.30); border-radius: 24px; background: linear-gradient(135deg, rgba(123,164,207,.18), rgba(63,72,117,.08) 43%, rgba(133,99,183,.14)), radial-gradient(circle at 0% 0%, var(--theme-glow), transparent 34%), radial-gradient(circle at 100% 100%, var(--theme-glow-2), transparent 38%); box-shadow: 0 24px 70px rgba(0,0,0,.24), inset 0 1px rgba(255,255,255,.26), inset 0 -1px rgba(255,255,255,.08); backdrop-filter: blur(36px) saturate(165%) contrast(105%); -webkit-backdrop-filter: blur(36px) saturate(165%) contrast(105%); transition: background .28s ease, border-color .28s ease, box-shadow .28s ease; }
+    html, body { width: 100%; height: 100%; min-height: 0; margin: 0; overflow: hidden; background: transparent; }
+    .liquid-glass { position: relative; isolation: isolate; color: var(--glass-text); background: var(--glass-fill); background-blend-mode: luminosity; border: 0; }
+    .liquid-glass::before { content: ""; position: absolute; inset: 0; z-index: 0; padding: var(--glass-edge-width); border-radius: inherit; background: linear-gradient(180deg, var(--glass-edge-strong) 0%, var(--glass-edge-soft) 20%, rgba(255,255,255,0) 40%, rgba(255,255,255,0) 60%, var(--glass-edge-soft) 80%, var(--glass-edge-strong) 100%); -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude; pointer-events: none; }
+    .liquid-glass > * { position: relative; z-index: 1; }
+    .liquid-glass--control { background: var(--glass-fill); backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); box-shadow: 0 8px 20px var(--glass-shadow-soft), inset 0 1px 1px var(--glass-inner-highlight); }
+    .liquid-glass--panel { background: var(--glass-fill-elevated); backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturation-panel)); -webkit-backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturation-panel)); box-shadow: 0 16px 42px var(--glass-shadow), inset 0 1px 1px var(--glass-inner-highlight); }
+    .liquid-glass--strong { background: var(--glass-fill-strong); backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation-strong)); -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation-strong)); box-shadow: 0 18px 48px var(--glass-shadow-strong), inset 0 1px 1px var(--glass-inner-highlight-strong); }
+    .liquid-glass:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+    .preview-shell { position: relative; isolation: isolate; width: 100%; height: 100%; min-height: 0; max-width: 100vw; min-width: 0; overflow: hidden; padding: 8px; font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; color: var(--ink); background: linear-gradient(135deg, rgba(41,66,81,.34) 0%, rgba(98,114,123,.28) 52%, rgba(79,70,92,.32) 100%); }
+    .preview-shell::before { content: ""; position: absolute; z-index: 0; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 12% 4%, rgba(112,190,220,.24), transparent 31%), radial-gradient(ellipse at 88% 98%, rgba(190,142,218,.22), transparent 35%), radial-gradient(ellipse at 52% 42%, rgba(68,104,128,.16), transparent 48%); filter: blur(34px) saturate(112%); }
+    .window { --theme-accent: #7dd3fc; --theme-accent-2: #b084ff; --theme-glow: rgba(125,211,252,.22); --theme-glow-2: rgba(176,132,255,.20); --cyan: var(--theme-accent); --violet: var(--theme-accent-2); position: relative; z-index: 1; width: 100%; height: 100%; min-height: 0; max-width: none; margin: 0 auto; overflow: hidden; border: 1px solid rgba(226,241,255,.22); border-radius: var(--glass-radius-panel); background: var(--glass-fill-window); box-shadow: 0 24px 70px var(--glass-shadow-strong), inset 0 1px var(--glass-inner-highlight), inset 0 -1px var(--glass-edge-soft); backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturation-panel)); -webkit-backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturation-panel)); transition: background-color var(--glass-transition-normal) ease, box-shadow var(--glass-transition-normal) ease; }
     .window.theme-rose { --theme-accent: #ff9ab8; --theme-accent-2: #d7a5ff; --theme-glow: rgba(255,121,163,.17); --theme-glow-2: rgba(194,128,255,.16); }
     .window.theme-forest { --theme-accent: #75e0b5; --theme-accent-2: #8ab7ff; --theme-glow: rgba(76,210,161,.15); --theme-glow-2: rgba(103,158,255,.14); }
-    .window::before { content: ""; position: absolute; z-index: 0; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 12% 18%, color-mix(in srgb, var(--theme-accent) 22%, transparent), transparent 25%), radial-gradient(ellipse at 86% 86%, color-mix(in srgb, var(--theme-accent-2) 19%, transparent), transparent 27%); filter: blur(34px); opacity: .9; }
+    .window::before { content: ""; position: absolute; z-index: 0; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 12% 18%, color-mix(in srgb, var(--theme-accent) 18%, transparent), transparent 25%), radial-gradient(ellipse at 86% 86%, color-mix(in srgb, var(--theme-accent-2) 14%, transparent), transparent 27%); filter: blur(34px); opacity: .68; }
     .window::after { content: ""; position: absolute; z-index: 0; inset: 0; pointer-events: none; background: linear-gradient(120deg, rgba(255,255,255,.10), transparent 25%, transparent 75%, rgba(255,255,255,.045)); }
     .titlebar { position: relative; z-index: 2; height: 54px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,.09); }
     .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 780; letter-spacing: .3px; }
@@ -33,7 +73,7 @@
     .stack-icon { position: relative; display: block; }
     .stack-icon::before, .stack-icon::after { content: ""; position: absolute; left: -3px; top: -3px; background: transparent; }
     .stack-icon::after { left: 3px; top: 3px; background: transparent; }
-    .theme-menu { position: absolute; z-index: 12; top: 46px; right: 53px; display: none; width: 176px; padding: 7px; border: 1px solid rgba(255,255,255,.18); border-radius: 13px; background: rgba(24,28,39,.98); box-shadow: 0 18px 35px rgba(0,0,0,.42); }
+    .theme-menu { position: absolute; z-index: 12; top: 46px; right: 53px; display: none; width: 176px; padding: 7px; border: 1px solid rgba(255,255,255,.18); border-radius: 13px; background: var(--glass-fill-strong, rgba(12,24,44,.26)); box-shadow: 0 18px 35px var(--glass-shadow, rgba(0,0,0,.18)); backdrop-filter: blur(30px) saturate(145%); -webkit-backdrop-filter: blur(30px) saturate(145%); }
     .theme-menu.open { display: grid; gap: 4px; animation: menu-in .16s ease-out; }
     @keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .theme-menu-label { padding: 3px 7px 5px; color: #8f9ab0; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
@@ -41,29 +81,33 @@
     .theme-option:hover, .theme-option.selected { border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.07); }
     .theme-swatch { width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(135deg,var(--swatch-a),var(--swatch-b)); box-shadow: 0 0 9px color-mix(in srgb, var(--swatch-a) 45%, transparent); }
     .theme-option small { color: #8090a8; font-size: 9px; }
-    .body { position: relative; z-index: 1; height: calc(100% - 54px); padding: 18px; display: grid; grid-template-columns: 330px minmax(0,1fr); gap: 16px; min-width: 0; }
-    .accounts, .usage { min-width: 0; border: 1px solid rgba(255,255,255,.24); border-radius: 20px; background: linear-gradient(145deg, rgba(238,248,255,.15), rgba(164,196,232,.045) 42%, rgba(156,115,205,.11)); box-shadow: 0 18px 45px rgba(0,0,0,.20), inset 0 1px rgba(255,255,255,.38), inset 0 -1px rgba(255,255,255,.10); backdrop-filter: blur(24px) saturate(155%); -webkit-backdrop-filter: blur(24px) saturate(155%); }
-    .accounts { position: relative; overflow: hidden; padding: 16px; }
+    .body { position: relative; z-index: 1; height: calc(100% - 54px); min-height: 0; padding: 16px; display: grid; grid-template-columns: minmax(320px, .84fr) minmax(0, 1.16fr); gap: 14px; min-width: 0; }
+    .accounts, .usage { min-width: 0; min-height: 0; border: 1px solid rgba(224,239,255,.11); border-radius: var(--glass-radius-card); background: var(--glass-fill-panel); box-shadow: 0 16px 42px var(--glass-shadow), inset 0 1px 1px var(--glass-inner-highlight); backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); }
+    .accounts { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto; overflow: hidden; padding: 15px 12px 14px; }
     .eyebrow { margin: 0 0 11px; color: #acb8d2; font-size: 10px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; }
-    .stack { position: relative; height: 258px; margin: 6px 0 12px; }
-    .balance-card { position: absolute; left: 8px; width: 248px; height: 128px; padding: 15px 17px; overflow: hidden; border: 1px solid rgba(255,255,255,.27); border-radius: 20px; background: linear-gradient(135deg, rgba(115,153,193,.24), rgba(33,46,74,.16)); box-shadow: inset 0 1px rgba(255,255,255,.18), 0 18px 28px rgba(0,0,0,.20); backdrop-filter: blur(18px) saturate(145%); -webkit-backdrop-filter: blur(18px) saturate(145%); }
+    .stack { position: relative; min-height: 250px; margin: 5px 0 13px; perspective: 900px; }
+    .balance-card { position: absolute; left: 8px; width: calc(100% - 38px); max-width: 340px; height: 136px; padding: 17px 19px; overflow: hidden; border: 1px solid rgba(220,236,255,.09); border-radius: var(--glass-radius-card); background: var(--glass-fill-card); box-shadow: 0 12px 30px var(--glass-shadow), inset 0 1px 1px var(--glass-inner-highlight); backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); cursor: pointer; transform-origin: 50% 50%; transition: top .42s cubic-bezier(.2,.75,.25,1), left .42s cubic-bezier(.2,.75,.25,1), transform .42s cubic-bezier(.2,.75,.25,1), opacity .32s ease, box-shadow .42s ease; will-change: top, left, transform; }
     .balance-card::before { content: ""; position: absolute; width: 160px; height: 160px; right: -64px; top: -78px; border-radius: 50%; border: 1px solid rgba(125,211,252,.24); box-shadow: 0 0 0 14px rgba(125,211,252,.03), 0 0 0 28px rgba(125,211,252,.02); }
-    .balance-card.back { top: 5px; transform: rotate(-6deg); opacity: .82; background: linear-gradient(135deg, rgba(104,137,175,.21), rgba(27,38,63,.13)); }
-    .balance-card.front { top: 112px; left: 31px; transform: rotate(5deg); border-color: color-mix(in srgb, var(--theme-accent) 78%, rgba(255,255,255,.26)); background: linear-gradient(135deg, color-mix(in srgb, var(--theme-accent) 24%, rgba(71,110,148,.30)), color-mix(in srgb, var(--theme-accent-2) 20%, rgba(57,47,92,.24))); box-shadow: inset 0 1px rgba(255,255,255,.2), 0 0 28px var(--theme-glow), 0 18px 30px rgba(0,0,0,.24); }
-    .card-name { margin: 0; font-size: 15px; font-weight: 660; line-height: 1; letter-spacing: .005em; }
-    .card-kind { margin: 8px 0 0; color: rgba(226,233,247,.68); font-size: 9px; font-weight: 430; letter-spacing: .02em; }
+    .balance-card.back { top: 4px; transform: rotate(-6deg) scale(.97); opacity: .82; background: var(--glass-fill-card); z-index: 1; }
+    .balance-card.front { top: 124px; left: 34px; transform: rotate(5deg) scale(1); background: var(--glass-fill-card); box-shadow: 0 18px 48px var(--glass-shadow-strong), inset 0 1px 1px var(--glass-inner-highlight-strong), 0 0 28px color-mix(in srgb, var(--theme-accent) 8%, transparent); z-index: 2; }
+    .balance-card:hover { transform: translateY(-4px) rotate(var(--card-tilt, 5deg)) scale(1.01); }
+    .balance-card.back:hover { --card-tilt: -6deg; }
+    .balance-card.front:hover { --card-tilt: 5deg; }
+    .balance-card:focus-visible { outline: 2px solid color-mix(in srgb, var(--theme-accent) 76%, white); outline-offset: 3px; }
+    .card-name { max-width: 61%; margin: 0; overflow: hidden; font-size: 18px; font-weight: 660; line-height: 1; letter-spacing: .005em; text-overflow: ellipsis; white-space: nowrap; }
+    .card-kind { margin: 9px 0 0; color: var(--glass-text-secondary); font-size: 10px; font-weight: 430; letter-spacing: .02em; }
     .provider { color: #8af0d1; font-weight: 680; }
-    .value { position: absolute; right: 16px; top: 42px; color: #e7fbff; font-size: 28px; font-weight: 680; letter-spacing: -.045em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 18px rgba(125,211,252,.20); }
-    .value small { margin-left: 3px; color: rgba(212,226,246,.78); font-size: 10px; font-weight: 520; letter-spacing: .02em; }
-    .meta { position: absolute; left: 17px; bottom: 14px; color: rgba(218,226,242,.76); font-size: 9px; font-weight: 430; letter-spacing: .01em; }
+    .value { position: absolute; right: 19px; top: 49px; color: var(--glass-text-strong); font-size: 36px; font-weight: 650; letter-spacing: -.035em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 18px rgba(125,211,252,.20); }
+    .value small { margin-left: 3px; color: rgba(212,226,246,.78); font-size: 11px; font-weight: 520; letter-spacing: .02em; }
+    .meta { position: absolute; left: 20px; right: 18px; bottom: 16px; overflow: hidden; color: rgba(218,226,242,.76); font-size: 10px; font-weight: 430; letter-spacing: .01em; text-overflow: ellipsis; white-space: nowrap; }
     .meta .ring { display: inline-block; width: 13px; height: 13px; margin-left: 5px; vertical-align: -2px; border: 2px solid rgba(255,255,255,.2); border-right-color: var(--cyan); border-top-color: var(--cyan); border-radius: 50%; transform: rotate(32deg); }
-    .model-section { margin-top: 3px; }
+    .model-section { min-height: 0; display: flex; flex-direction: column; margin-top: 3px; }
     .model-section-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 7px; }
     .model-section-head h3 { margin: 0; color: #acb8d2; font-size: 10px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
     .model-section-head span { color: #707b92; font-size: 9px; }
-    .model-list { display: grid; gap: 7px; max-height: 122px; overflow-y: auto; padding-right: 3px; scrollbar-color: color-mix(in srgb, var(--theme-accent) 56%, #46516a) transparent; scrollbar-width: thin; }
+    .model-list { flex: 1; min-height: 0; display: grid; align-content: start; gap: 7px; max-height: none; overflow-y: auto; padding-right: 3px; scrollbar-color: color-mix(in srgb, var(--theme-accent) 56%, #46516a) transparent; scrollbar-width: thin; }
     .model-empty { min-height: 54px; display: grid; place-items: center; padding: 10px; border: 1px dashed rgba(255,255,255,.16); border-radius: 13px; color: #8290a8; background: rgba(8,13,22,.18); font-size: 10px; text-align: center; }
-    .model-row { min-width: 0; min-height: 54px; display: grid; grid-template-columns: 28px minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 13px; background: linear-gradient(105deg, rgba(54,81,116,.42), rgba(25,38,64,.24)); box-shadow: inset 0 1px rgba(255,255,255,.10), 0 8px 18px rgba(0,0,0,.10); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); }
+    .model-row { min-width: 0; min-height: 54px; display: grid; grid-template-columns: 28px minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid rgba(220,236,255,.12); border-radius: 13px; background: var(--glass-fill-card); box-shadow: 0 8px 20px var(--glass-shadow-soft), inset 0 1px 1px var(--glass-inner-highlight); backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); }
     .model-icon { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 9px; color: #102039; background: linear-gradient(135deg, color-mix(in srgb, var(--model-color, #8bb8ff) 72%, white), var(--model-color, #477eff)); font-size: 11px; font-style: normal; font-weight: 900; box-shadow: 0 4px 10px color-mix(in srgb, var(--model-color, #4b8dff) 25%, transparent); }
     .model-main { min-width: 0; }
     .model-name-line { display: flex; align-items: baseline; justify-content: space-between; gap: 7px; min-width: 0; }
@@ -74,25 +118,33 @@
     .model-share { color: #b7c2db; font-size: 9px; white-space: nowrap; }
     .account-note { margin-top: 8px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 11px; color: #7e899e; background: rgba(0,0,0,.12); font-size: 8px; line-height: 1.35; }
     .account-note strong { color: #bbc5da; font-weight: 700; }
-    .usage { padding: 22px 22px 17px; overflow: hidden; }
+    .usage { padding: 20px 20px 16px; overflow: hidden; }
     .usage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
     .usage-head h1 { margin: 0; font-size: 22px; line-height: 1; letter-spacing: -.025em; }
     .usage-head p { margin: 7px 0 0; color: var(--muted); font-size: 11px; }
+    .usage-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 18px 0 4px; }
+    .summary-card { min-width: 0; min-height: 78px; padding: 12px 14px; border: 1px solid rgba(220,236,255,.09); border-radius: 16px; background: var(--glass-fill-card); }
+    .summary-label { display: block; color: var(--glass-text-secondary); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    .summary-value { display: block; margin-top: 8px; color: var(--glass-text-strong); font-size: 27px; line-height: 1; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .summary-card[data-summary="requests"] .summary-value { color: #8fb8ff; }
+    .summary-card[data-summary="tokens"] .summary-value { color: #a8b5ff; }
+    .summary-note { display: block; margin-top: 7px; color: rgba(198,211,230,.56); font-size: 9px; }
     .range { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(0,0,0,.15); }
     .range button { min-width: 38px; height: 24px; padding: 0 7px; border: 0; border-radius: 7px; color: #b6c1dd; background: transparent; font: 700 10px inherit; cursor: pointer; }
     .range button.active { color: #13202d; background: var(--cyan); box-shadow: 0 3px 10px rgba(125,211,252,.25); }
     .trend-top { display: flex; align-items: center; justify-content: space-between; margin: 18px 2px 8px; }
     .trend-top h2 { margin: 0; font-size: 12px; }
     .trend-top span { color: #858ea3; font-size: 9px; }
-    .plot { position: relative; height: 390px; min-width: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.23); border-radius: 16px; background: linear-gradient(145deg, rgba(235,247,255,.10), rgba(117,144,184,.045) 48%, rgba(119,84,167,.10)); box-shadow: inset 0 1px rgba(255,255,255,.16), inset 0 0 24px rgba(255,255,255,.04); backdrop-filter: blur(18px) saturate(145%); -webkit-backdrop-filter: blur(18px) saturate(145%); }
-    .plot::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; background: linear-gradient(90deg, transparent, rgba(255,255,255,.12), transparent); opacity: .45; }
-    .plot-grid { position: absolute; inset: 18px 57px 48px 58px; background: repeating-linear-gradient(to bottom, rgba(190,198,218,.13) 0 1px, transparent 1px 66px); }
-    .axis { position: absolute; top: 18px; bottom: 49px; display: flex; flex-direction: column; justify-content: space-between; color: #b1b5c5; font-size: 10px; line-height: 1; }
+    .plot { position: relative; height: 350px; min-width: 0; overflow: visible; border: 1px solid rgba(220,236,255,.12); border-radius: 16px; background: rgba(9,18,30,.48); box-shadow: inset 0 1px 1px var(--glass-inner-highlight); }
+    .plot::before { content: ""; position: absolute; z-index: 0; inset: 0; pointer-events: none; border-radius: inherit; background: linear-gradient(90deg, transparent, rgba(255,255,255,.12), transparent); opacity: .45; }
+    .plot > :not(.cc-tooltip) { z-index: 1; }
+    .plot-grid { position: absolute; inset: 18px 57px 48px 58px; background: repeating-linear-gradient(to bottom, rgba(190,206,226,.12) 0 1px, transparent 1px 66px); }
+    .axis { position: absolute; top: 18px; bottom: 49px; display: flex; flex-direction: column; justify-content: space-between; color: rgba(220,231,245,.68); font-size: 10px; line-height: 1; }
     .axis.left { left: 11px; } .axis.right { right: 11px; align-items: flex-end; }
-    .axis-bottom { position: absolute; left: 58px; right: 56px; bottom: 14px; display: flex; justify-content: space-between; color: #b1b5c5; font-size: 10px; }
+    .axis-bottom { position: absolute; left: 58px; right: 56px; bottom: 14px; display: flex; justify-content: space-between; color: rgba(220,231,245,.68); font-size: 10px; }
     .axis-bottom span:last-child { text-align: right; }
     .plot.is-bars .axis.right { opacity: 0; pointer-events: none; }
-    .plot svg { position: absolute; left: 58px; top: 19px; width: calc(100% - 114px); height: 310px; overflow: visible; }
+    .plot svg { position: absolute; left: 58px; top: 19px; width: calc(100% - 114px); height: 275px; overflow: visible; }
     .line-layer, .area-layer, .bar-layer { transition: opacity .2s ease, transform .2s ease; transform-origin: center; }
     .plot:not(.has-line-data):not(.is-bars) .line-layer { opacity: 0; }
     .plot:not(.has-line-data):not(.is-bars) .area-layer { opacity: 0; }
@@ -113,7 +165,7 @@
     .bar.model-gpt { fill: #70dfbf; }
     .bar.model-claude { fill: #ff9ab8; }
     .bar.model-dynamic { fill: var(--model-color, #6b9dff); }
-    .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 12px; color: #cbd1df; font-size: 11px; }
+    .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 12px; color: rgba(225,234,248,.78); font-size: 11px; }
     .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 0; box-shadow: 0 0 8px color-mix(in srgb, currentColor 48%, transparent); }
     .legend .create { color: var(--orange); } .legend .hit { color: var(--violet); } .legend .input { color: var(--blue); } .legend .output { color: var(--green); } .legend .cost { color: var(--pink); }
     .legend .model-flash { color: #6b9dff; } .legend .model-pro { color: #b084ff; } .legend .model-gpt { color: #70dfbf; } .legend .model-claude { color: #ff9ab8; }
@@ -126,37 +178,73 @@
     .tooltip div { display: flex; justify-content: space-between; gap: 18px; line-height: 1.65; }
     .tooltip div span { color: #eef1f8; font-variant-numeric: tabular-nums; }
     #tooltip { display: none !important; }
-    .cc-tooltip { position: absolute; z-index: 4; display: none; min-width: 170px; padding: 10px 11px; border: 1px solid rgba(255,255,255,.72); border-radius: 13px; background: rgba(30,32,39,.94); box-shadow: 0 14px 26px rgba(0,0,0,.32); font-size: 10px; pointer-events: none; backdrop-filter: blur(13px); }
+    .cc-tooltip { position: absolute; z-index: 4; display: none; min-width: 170px; padding: 10px 11px; border: 0; border-radius: 13px; background: var(--glass-fill-strong, rgba(12,24,44,.26)); box-shadow: 0 18px 48px var(--glass-shadow-strong, rgba(0,0,0,.24)), inset 0 1px 1px var(--glass-inner-highlight-strong, rgba(255,255,255,.18)); font-size: 10px; pointer-events: none; backdrop-filter: blur(30px) saturate(145%); -webkit-backdrop-filter: blur(30px) saturate(145%); }
     .cc-tooltip.visible { display: block; }
     .cc-tooltip b { display: block; margin-bottom: 7px; color: #f5f6fa; font-size: 11px; font-weight: 750; }
     .cc-tooltip div { display: flex; justify-content: space-between; gap: 18px; line-height: 1.65; }
+    .cc-tooltip div[hidden] { display: none; }
     .cc-tooltip div span { color: #eef1f8; font-variant-numeric: tabular-nums; }
     .cc-t-input { color: var(--blue); } .cc-t-output { color: var(--green); } .cc-t-create { color: var(--orange); } .cc-t-hit { color: var(--violet); }
     .footnote { margin-top: 8px; color: #70788a; font-size: 9px; text-align: right; }
     .chart-empty { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; color: #8290a8; font-size: 10px; text-align: center; pointer-events: none; }
     .chart-empty[hidden] { display: none; }
-    @media (max-width: 1000px) { .window { height: auto; min-height: 920px; } .body { grid-template-columns: 1fr; } .accounts { min-height: 360px; } .usage { min-height: 470px; } }
+    :root[data-appearance="light"] {
+      color-scheme: light;
+      --glass-fill: rgba(255, 255, 255, .24);
+      --glass-fill-elevated: rgba(255, 255, 255, .32);
+      --glass-fill-strong: rgba(255, 255, 255, .42);
+      --glass-fill-window: rgba(241, 246, 250, .62);
+      --glass-fill-panel: rgba(235, 243, 249, .66);
+      --glass-fill-card: rgba(247, 251, 253, .80);
+      --glass-edge-strong: rgba(255, 255, 255, .86);
+      --glass-edge-soft: rgba(255, 255, 255, .34);
+      --glass-inner-highlight: rgba(255, 255, 255, .64);
+      --glass-inner-highlight-strong: rgba(255, 255, 255, .78);
+      --glass-shadow-soft: rgba(24, 50, 75, .08);
+      --glass-shadow: rgba(24, 50, 75, .14);
+      --glass-shadow-strong: rgba(24, 50, 75, .18);
+      --glass-text: #10283d;
+      --glass-text-strong: #10283d;
+      --glass-text-secondary: rgba(16, 40, 61, .72);
+      --glass-text-muted: rgba(16, 40, 61, .54);
+      --ink: #10283d;
+      --muted: rgba(16, 40, 61, .72);
+    }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .liquid-glass { background: rgba(13, 25, 43, .88); }
+      :root[data-appearance="light"] .liquid-glass { background: rgba(245, 250, 253, .94); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .preview-shell *, .preview-shell *::before, .preview-shell *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+    @media (max-width: 1000px) { .window { height: auto; min-height: 920px; } .body { grid-template-columns: 1fr; } .accounts { min-height: 600px; } .usage { min-height: 470px; } }
+    @media (max-width: 760px) {
+      .body { grid-template-columns: 1fr; height: auto; }
+      .usage { min-height: 0; }
+      .usage-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .plot { height: 330px; }
+    }
   </style>
 
-  <div class="window">
+  <div class="window liquid-glass liquid-glass--panel" data-appearance="dark">
     <div class="titlebar">
       <div class="brand"><i class="brand-mark"></i><span>Codex Dashboard</span></div>
-      <button class="theme-trigger" aria-label="skin switcher" aria-expanded="false"><i class="stack-icon"></i></button>
-      <div class="theme-menu" role="menu">
+      <button class="theme-trigger liquid-glass liquid-glass--control" aria-label="skin switcher" aria-expanded="false"><i class="stack-icon"></i></button>
+      <div class="theme-menu liquid-glass liquid-glass--strong" role="menu">
         <div class="theme-menu-label">Codex skins</div>
       </div>
       <div class="window-actions"><button aria-label="minimize">-</button><button aria-label="close">x</button></div>
     </div>
     <main class="body">
-      <section class="accounts">
+      <section class="accounts liquid-glass liquid-glass--panel">
         <p class="eyebrow">Accounts</p>
         <div class="stack">
-          <article class="balance-card back" data-account="official">
+          <article class="balance-card back liquid-glass liquid-glass--panel" data-account="official" role="button" tabindex="0" aria-pressed="false" aria-current="false" aria-label="Show official quota">
             <h2 class="card-name">Official</h2><p class="card-kind">Quota</p>
             <strong class="value">--<small></small></strong>
             <span class="meta">Checking local login state <i class="ring"></i></span>
           </article>
-          <article class="balance-card front" data-account="third-party">
+          <article class="balance-card front liquid-glass liquid-glass--strong" data-account="third-party" role="button" tabindex="0" aria-pressed="true" aria-current="true" aria-label="Show third-party balance">
             <h2 class="card-name provider">Provider</h2><p class="card-kind">Balance</p>
             <strong class="value">--<small></small></strong>
             <span class="meta">Balance query unavailable <i class="ring"></i></span>
@@ -169,13 +257,25 @@
         <div class="account-note"><strong>Unified usage</strong> | all providers | local session data</div>
       </section>
 
-      <section class="usage">
+      <section class="usage liquid-glass liquid-glass--panel">
         <div class="usage-head">
           <div><h1>Usage trend</h1><p>All models | normalized tokens</p></div>
-          <div class="range" role="tablist" aria-label="range"><button class="active" data-range="24h">24h</button><button data-range="7d">7d</button></div>
+          <div class="range liquid-glass liquid-glass--control" role="tablist" aria-label="range"><button class="active" data-range="24h">24h</button><button data-range="7d">7d</button></div>
+        </div>
+        <div class="usage-summary" aria-label="Usage summary">
+          <article class="summary-card liquid-glass liquid-glass--control" data-summary="requests">
+            <span class="summary-label">Requests</span>
+            <strong class="summary-value">--</strong>
+            <small class="summary-note">local events</small>
+          </article>
+          <article class="summary-card liquid-glass liquid-glass--control" data-summary="tokens">
+            <span class="summary-label">Tokens</span>
+            <strong class="summary-value">--</strong>
+            <small class="summary-note">all models</small>
+          </article>
         </div>
         <div class="trend-top"><h2 id="trend-label">Today</h2><span id="trend-unit">hourly | tokens</span></div>
-        <div class="plot" id="plot">
+        <div class="plot liquid-glass liquid-glass--panel" id="plot">
           <div class="plot-grid"></div>
           <div class="axis left" id="left-axis"><span>24M</span><span>18M</span><span>12M</span><span>6M</span><span>0</span></div>
           <div class="axis right" id="right-axis"><span>$1</span><span>$0.75</span><span>$0.5</span><span>$0.25</span><span>$0</span></div>
@@ -193,10 +293,10 @@
           <div class="chart-empty" id="chart-empty">No usage data yet<br><small>Connect local usage logs to populate</small></div>
           <div class="axis-bottom" id="axis-bottom"><span>01:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
           <div class="crosshair" id="crosshair"></div>
-          <div class="cc-tooltip" id="cc-tooltip"><b>Usage detail</b><div class="cc-t-input"><span class="metric-label">Input</span><span>0</span></div><div class="cc-t-output"><span class="metric-label">Output</span><span>0</span></div><div class="cc-t-create"><span class="metric-label">Cache create</span><span>0</span></div><div class="cc-t-hit"><span class="metric-label">Cache hit</span><span>0</span></div><div class="cc-t-total"><span class="metric-label">Total</span><span>0</span></div><div class="cc-t-cost"><span class="metric-label">Cost (est.)</span><span>--</span></div></div>
+          <div class="cc-tooltip liquid-glass liquid-glass--strong" id="cc-tooltip"><b>用量详情</b><div class="cc-t-input"><span class="metric-label">输入</span><span>0</span></div><div class="cc-t-output"><span class="metric-label">输出</span><span>0</span></div><div class="cc-t-create"><span class="metric-label">创建缓存</span><span>0</span></div><div class="cc-t-hit"><span class="metric-label">缓存命中</span><span>0</span></div><div class="cc-t-total"><span class="metric-label">总计</span><span>0</span></div><div class="cc-t-cost"><span class="metric-label">预估费用</span><span>--</span></div></div>
         </div>
-        <div class="legend" id="legend"><span class="create">Cache create</span><span class="hit">Cache hit</span><span class="input">Input</span><span class="output">Output</span><span class="cost">Cost (est.)</span></div>
-        <p class="footnote">Read-only local session data | no config changes</p>
+        <div class="legend" id="legend"><span class="create">创建缓存</span><span class="hit">缓存命中</span><span class="input">输入</span><span class="output">输出</span><span class="cost">预估费用</span></div>
+        <p class="footnote">仅读取本地会话数据 | 不修改配置</p>
       </section>
     </main>
   </div>
@@ -205,6 +305,16 @@
     (() => {
       const windowShell = document.querySelector('.window');
       // The host application replaces this object with parsed, deduplicated local usage data.
+      const postHostMessage = type => {
+        if (window.chrome?.webview?.postMessage) window.chrome.webview.postMessage({ type });
+      };
+      document.querySelector('[aria-label="minimize"]')?.addEventListener('click', () => postHostMessage('window.minimize'));
+      document.querySelector('[aria-label="close"]')?.addEventListener('click', () => postHostMessage('window.close'));
+      document.querySelector('.titlebar')?.addEventListener('pointerdown', event => {
+        if (event.button === 0 && !event.target.closest('button')) postHostMessage('window.drag');
+      });
+      const titlebar = document.querySelector('.titlebar');
+      if (titlebar) titlebar.style.userSelect = 'none';
       let usageData = window.codexUsageData ?? { models: [], daily: [], hourly: [] };
       let statusData = window.codexStatusData ?? null;
       const modelList = document.getElementById('model-list');
@@ -229,6 +339,15 @@
       };
       const iconFor = label => label.trim().split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase() || '*';
       const safeNumber = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+      const renderUsageSummary = () => {
+        const totalTokens = (Array.isArray(usageData.models) ? usageData.models : [])
+          .reduce((sum, model) => sum + safeNumber(model.totalTokens ?? model.tokens), 0);
+        const requests = safeNumber(usageData.meta?.eventsCounted);
+        const tokensCard = document.querySelector('[data-summary="tokens"] .summary-value');
+        const requestsCard = document.querySelector('[data-summary="requests"] .summary-value');
+        if (tokensCard) tokensCard.textContent = totalTokens ? formatTokens(totalTokens) : '--';
+        if (requestsCard) requestsCard.textContent = requests ? requests.toLocaleString() : '--';
+      };
       const renderModels = () => {
         const models = Array.isArray(usageData.models) ? usageData.models.filter(Boolean) : [];
         modelList.replaceChildren();
@@ -244,7 +363,7 @@
           const tokens = safeNumber(model.totalTokens ?? model.tokens);
           const share = totalTokens ? Math.round(tokens / totalTokens * 100) : 0;
           const row = document.createElement('article');
-          row.className = 'model-row';
+          row.className = 'model-row liquid-glass liquid-glass--control';
           row.style.setProperty('--model-color', colorFor(model, index));
           row.innerHTML = `<i class="model-icon"></i><div class="model-main"><div class="model-name-line"><strong></strong></div><div class="model-subline"><span class="model-tokens"></span><span class="model-bar"><i></i></span><span class="model-share"></span></div></div>`;
           row.querySelector('.model-icon').textContent = iconFor(modelLabel(model));
@@ -273,13 +392,39 @@
           const name = provider.name && provider.name !== 'unknown' ? provider.name : 'Provider';
           thirdPartyCard.querySelector('.card-name').textContent = name;
           const thirdParty = status.thirdParty ?? {};
-          const balance = Number(thirdParty.balance);
-          thirdPartyCard.querySelector('.value').firstChild.textContent = Number.isFinite(balance) ? balance.toFixed(2) : '--';
-          thirdPartyCard.querySelector('.value small').textContent = Number.isFinite(balance) ? (thirdParty.currency === 'CNY' || thirdParty.currency === 'RMB' ? ' ¥' : ' $') : '';
+          const rawBalance = thirdParty.balance;
+          const balance = rawBalance == null || rawBalance === '' ? null : Number(rawBalance);
+          const hasBalance = balance !== null && Number.isFinite(balance);
+          thirdPartyCard.querySelector('.value').firstChild.textContent = hasBalance ? balance.toFixed(2) : '--';
+          thirdPartyCard.querySelector('.value small').textContent = hasBalance ? (thirdParty.currency === 'CNY' || thirdParty.currency === 'RMB' ? ' ¥' : ' $') : '';
           thirdPartyCard.querySelector('.card-kind').textContent = 'Balance';
           thirdPartyCard.querySelector('.meta').firstChild.textContent = thirdParty.state === 'balance_query_disabled' ? 'Read-only balance query disabled ' : (thirdParty.state === 'not_active' ? 'Provider not active ' : 'Balance unavailable ');
         }
       };
+      const balanceStack = document.querySelector('.stack');
+      const balanceCards = balanceStack ? Array.from(balanceStack.querySelectorAll('.balance-card')) : [];
+      const setBalanceCardFront = account => {
+        if (!balanceStack || !balanceCards.length) return;
+        const selected = balanceCards.some(card => card.dataset.account === account) ? account : balanceCards[0].dataset.account;
+        balanceStack.dataset.front = selected;
+        balanceCards.forEach(card => {
+          const isFront = card.dataset.account === selected;
+          card.classList.toggle('front', isFront);
+          card.classList.toggle('back', !isFront);
+          card.dataset.cardState = isFront ? 'front' : 'back';
+          card.setAttribute('aria-pressed', String(isFront));
+          card.setAttribute('aria-current', String(isFront));
+        });
+      };
+      balanceCards.forEach(card => {
+        card.addEventListener('click', () => setBalanceCardFront(card.dataset.account));
+        card.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          setBalanceCardFront(card.dataset.account);
+        });
+      });
+      setBalanceCardFront(balanceStack?.dataset.front || balanceCards.find(card => card.classList.contains('front'))?.dataset.account);
       const refreshStatus = () => fetch('/api/status', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).then(status => {
         if (!status) return;
         statusData = status;
@@ -372,7 +517,11 @@
       };
       const renderDailyAxis = () => {
         const days = Array.isArray(usageData.daily) ? usageData.daily.filter(Boolean) : [];
-        if (!days.length) return;
+        if (!days.length) {
+          // Do not leave the hourly labels behind when the 7-day view is empty.
+          axis.replaceChildren();
+          return;
+        }
         axis.innerHTML = days.slice(-7).map((day, index) => {
           const raw = day.label ?? day.date ?? `D${index + 1}`;
           const label = String(raw).length >= 10 && /^\d{4}-\d{2}-\d{2}$/.test(String(raw)) ? String(raw).slice(5) : String(raw).slice(0, 8);
@@ -420,7 +569,7 @@
       const unit = document.getElementById('trend-unit');
        const axis = document.getElementById('axis-bottom');
        const legend = document.getElementById('legend');
-       const trendLegend = '<span class="create">Cache create</span><span class="hit">Cache hit</span><span class="input">Input</span><span class="output">Output</span><span class="cost">Cost (est.)</span>';
+       const trendLegend = '<span class="create">创建缓存</span><span class="hit">缓存命中</span><span class="input">输入</span><span class="output">输出</span><span class="cost">预估费用</span>';
       document.querySelectorAll('[data-range]').forEach(button => button.addEventListener('click', () => {
         const bars = button.dataset.range === '7d';
         document.querySelectorAll('[data-range]').forEach(item => item.classList.toggle('active', item === button));
@@ -451,12 +600,13 @@
         const values = bars ? Object.values(point.values ?? {}).map(safeNumber) : [safeNumber(point.input), safeNumber(point.output)];
         const sum = values.reduce((total, value) => total + value, 0);
         ccTooltip.querySelector('b').textContent = bars ? String(point.date ?? 'Daily usage') : String(point.hour ?? 'Hourly usage');
-        ccTooltip.querySelector('.cc-t-input .metric-label').textContent = bars ? 'Total' : 'Input';
+        ccTooltip.querySelector('.cc-t-input .metric-label').textContent = bars ? '总计' : '输入';
         ccTooltip.querySelector('.cc-t-input > span:last-child').textContent = bars ? formatTokens(sum) : formatTokens(point.input);
-        ccTooltip.querySelector('.cc-t-output .metric-label').textContent = bars ? 'Models' : 'Output';
+        ccTooltip.querySelector('.cc-t-output .metric-label').textContent = bars ? '模型数' : '输出';
         ccTooltip.querySelector('.cc-t-output > span:last-child').textContent = bars ? `${Object.keys(point.values ?? {}).length}` : formatTokens(point.output);
-        ccTooltip.querySelector('.cc-t-create > span:last-child').textContent = bars ? 'stacked' : formatTokens(point.cacheCreate);
-        ccTooltip.querySelector('.cc-t-hit > span:last-child').textContent = bars ? 'by model' : formatTokens(point.cacheRead);
+        ccTooltip.querySelector('.cc-t-create > span:last-child').textContent = bars ? '堆叠' : formatTokens(point.cacheCreate);
+        ccTooltip.querySelector('.cc-t-hit > span:last-child').textContent = bars ? '按模型' : formatTokens(point.cacheRead);
+        ccTooltip.querySelector('.cc-t-total').hidden = bars;
         ccTooltip.querySelector('.cc-t-total > span:last-child').textContent = formatTokens(sum);
         ccTooltip.querySelector('.cc-t-cost > span:last-child').textContent = Number.isFinite(Number(point.costUsd)) ? `$${Number(point.costUsd).toFixed(6)}` : '--';
       };
@@ -483,6 +633,7 @@
         activeTooltipIndex = -1;
       });
       updateChartState();
+      renderUsageSummary();
       renderModels();
       renderAccounts();
       renderHourlyLines();
@@ -494,6 +645,7 @@
         return fetch('/api/usage', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).then(data => {
         if (!data) return;
         usageData = data;
+        renderUsageSummary();
         renderModels();
         renderAccounts();
         renderHourlyLines();

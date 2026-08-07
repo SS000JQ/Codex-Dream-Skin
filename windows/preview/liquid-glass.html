@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codex Dream Skin - Liquid Glass Preview</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+      background: #17263b;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; min-height: 100vh; color: #f4f8ff; background: #17263b; }
+    button { font: inherit; }
+
+    .preview-shell {
+      min-height: 100vh;
+      padding: 30px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 12% 16%, rgba(82, 190, 220, .28), transparent 27%),
+        radial-gradient(circle at 86% 72%, rgba(212, 131, 182, .22), transparent 30%),
+        linear-gradient(135deg, #0f2135 0%, #274c68 48%, #452d59 100%);
+    }
+    .preview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1240px; margin: 0 auto 18px; }
+    .preview-toolbar h1 { margin: 0; font-size: clamp(16px, 2vw, 22px); font-weight: 520; letter-spacing: .01em; }
+    .preview-toolbar p { margin: 5px 0 0; color: rgba(233, 243, 255, .68); font-size: 12px; }
+    .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .preview-actions button {
+      border: 1px solid rgba(232, 245, 255, .28); border-radius: 999px; padding: 7px 11px;
+      color: #eef7ff; background: rgba(255, 255, 255, .10); cursor: pointer;
+      transition: transform 140ms ease, background-color 140ms ease, box-shadow 220ms ease;
+    }
+    .preview-actions button:hover { transform: translateY(-1px); background: rgba(255, 255, 255, .16); }
+    .preview-actions button:active { transform: scale(.98); }
+    .preview-actions button:focus-visible { outline: 2px solid #aee8ff; outline-offset: 3px; }
+
+    .codex-scene {
+      position: relative; isolation: isolate; min-height: max(760px, calc(100vh - 120px)); max-width: 1240px; margin: 0 auto;
+      overflow: hidden; border-radius: 30px;
+      background:
+        linear-gradient(90deg, rgba(7, 18, 31, .56), rgba(7, 18, 31, .08) 56%, rgba(42, 23, 54, .18)),
+        radial-gradient(ellipse at 73% 22%, rgba(242, 190, 212, .34), transparent 24%),
+        radial-gradient(ellipse at 82% 58%, rgba(77, 176, 202, .26), transparent 28%),
+        linear-gradient(120deg, #182d43, #4c7182 54%, #754f71);
+      box-shadow: 0 28px 80px rgba(2, 10, 20, .35), inset 0 1px rgba(255, 255, 255, .22);
+    }
+    .codex-scene::before {
+      content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+      background:
+        radial-gradient(ellipse at 73% 20%, rgba(255, 229, 235, .22), transparent 10%),
+        radial-gradient(ellipse at 78% 33%, rgba(244, 215, 228, .18), transparent 8%),
+        repeating-linear-gradient(112deg, transparent 0 34px, rgba(222, 244, 246, .06) 35px 36px, transparent 37px 72px);
+      filter: blur(1.5px);
+    }
+    .fake-sidebar { position: absolute; inset: 0 auto 0 0; width: 216px; padding: 25px 18px; border-right: 1px solid rgba(220, 241, 255, .13); background: rgba(9, 24, 41, .23); }
+    .fake-brand { display: flex; align-items: center; gap: 10px; color: rgba(245, 250, 255, .88); font-size: 13px; font-weight: 520; }
+    .fake-mark { width: 13px; height: 13px; border-radius: 4px; transform: rotate(45deg); background: linear-gradient(135deg, #9be7ff, #dba3ef); }
+    .fake-nav { display: grid; gap: 8px; margin-top: 44px; }
+    .fake-nav span { padding: 9px 10px; border-radius: 10px; color: rgba(236, 246, 255, .58); font-size: 12px; }
+    .fake-nav span:first-child { color: #f1f8ff; background: rgba(255, 255, 255, .11); }
+    .fake-content { position: relative; margin-left: 216px; padding: 34px 38px; }
+    .fake-content h2 { margin: 16px 0 8px; color: rgba(247, 251, 255, .88); font-size: clamp(22px, 3vw, 34px); font-weight: 500; }
+    .fake-content p { max-width: 500px; margin: 0; color: rgba(235, 246, 255, .62); font-size: 13px; line-height: 1.7; }
+    .fake-compose { position: absolute; left: 38px; right: 38px; bottom: 34px; height: 76px; border: 1px solid rgba(224, 242, 255, .19); border-radius: 18px; background: rgba(9, 25, 42, .18); box-shadow: inset 0 1px rgba(255, 255, 255, .11); }
+    .fake-compose span { position: absolute; left: 17px; top: 17px; color: rgba(236, 247, 255, .42); font-size: 12px; }
+
+    .codex-floating-widget {
+      --glass-fill: rgba(8, 18, 34, .16); --glass-fill-elevated: rgba(10, 22, 40, .20); --glass-fill-strong: rgba(12, 24, 44, .26);
+      --glass-blur-micro: 6px; --glass-blur-control: 10px; --glass-blur-panel: 20px; --glass-blur-strong: 30px;
+      --glass-saturation-micro: 120%; --glass-saturation-control: 130%; --glass-saturation-panel: 140%; --glass-saturation-strong: 145%;
+      --glass-edge-width: 1.4px; --glass-edge-strong: rgba(255, 255, 255, .46); --glass-edge-soft: rgba(255, 255, 255, .14);
+      --glass-inner-highlight: rgba(255, 255, 255, .13); --glass-inner-highlight-strong: rgba(255, 255, 255, .18);
+      --glass-shadow-soft: rgba(0, 0, 0, .12); --glass-shadow: rgba(0, 0, 0, .18); --glass-shadow-strong: rgba(0, 0, 0, .24);
+      --glass-text: rgba(255, 255, 255, .94); --glass-text-secondary: rgba(255, 255, 255, .72); --glass-text-muted: rgba(255, 255, 255, .56);
+      --glass-radius-control: 9999px; --glass-radius-small: 14px; --glass-radius-card: 20px; --glass-radius-panel: 24px;
+      --glass-transition-fast: 140ms; --glass-transition-normal: 220ms;
+      --theme-accent: #94e6ff; --theme-accent-soft: rgba(148, 230, 255, .12);
+      position: absolute; z-index: 10; top: 40px; right: 38px; width: min(520px, calc(100% - 76px)); color: var(--glass-text); font-size: 13px;
+    }
+    .codex-floating-widget[data-theme="dark"] { color-scheme: dark; }
+    .codex-floating-widget[data-theme="light"] {
+      color-scheme: light;
+      --glass-fill: rgba(255, 255, 255, .24); --glass-fill-elevated: rgba(255, 255, 255, .32); --glass-fill-strong: rgba(255, 255, 255, .42);
+      --glass-edge-strong: rgba(255, 255, 255, .86); --glass-edge-soft: rgba(255, 255, 255, .34);
+      --glass-inner-highlight: rgba(255, 255, 255, .64); --glass-inner-highlight-strong: rgba(255, 255, 255, .78);
+      --glass-shadow-soft: rgba(24, 50, 75, .08); --glass-shadow: rgba(24, 50, 75, .14); --glass-shadow-strong: rgba(24, 50, 75, .18);
+      --glass-text: #10283d; --glass-text-secondary: rgba(16, 40, 61, .72); --glass-text-muted: rgba(16, 40, 61, .54); --theme-accent: #236f91; --theme-accent-soft: rgba(35, 111, 145, .12);
+    }
+    .widget-positioning-root { position: relative; overflow: visible; }
+    .liquid-glass { position: relative; isolation: isolate; color: var(--glass-text); background: var(--glass-fill); background-blend-mode: luminosity; border: 0; box-shadow: 0 12px 30px var(--glass-shadow), inset 0 1px 1px var(--glass-inner-highlight); }
+    .liquid-glass::before { content: ""; position: absolute; inset: 0; z-index: 0; padding: var(--glass-edge-width); border-radius: inherit; background: linear-gradient(180deg, var(--glass-edge-strong) 0%, var(--glass-edge-soft) 20%, rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0) 60%, var(--glass-edge-soft) 80%, var(--glass-edge-strong) 100%); -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude; pointer-events: none; }
+    .liquid-glass > * { position: relative; z-index: 1; }
+    .liquid-glass--control { border-radius: var(--glass-radius-control); background: var(--glass-fill); backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-saturation-control)); box-shadow: 0 8px 20px var(--glass-shadow-soft), inset 0 1px 1px var(--glass-inner-highlight); }
+    .liquid-glass--panel { border-radius: var(--glass-radius-card); background: var(--glass-fill-elevated); backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturation-panel)); -webkit-backdrop-filter: blur(var(--glass-blur-panel)) saturate(var(--glass-saturation-panel)); box-shadow: 0 16px 42px var(--glass-shadow), inset 0 1px 1px var(--glass-inner-highlight); }
+    .liquid-glass--strong { background: var(--glass-fill-strong); backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation-strong)); -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation-strong)); box-shadow: 0 18px 48px var(--glass-shadow-strong), inset 0 1px 1px var(--glass-inner-highlight-strong); }
+    .glass-focus:focus-visible { outline: 2px solid #9ee6ff; outline-offset: 3px; }
+
+    .widget-trigger { position: absolute; right: 0; top: -4px; width: 34px; height: 34px; display: grid; place-items: center; color: var(--glass-text); cursor: pointer; transition: transform var(--glass-transition-fast) ease, background-color var(--glass-transition-fast) ease, box-shadow var(--glass-transition-normal) ease; }
+    .widget-trigger:hover { transform: translateY(-1px) scale(1.01); background: var(--glass-fill-elevated); }
+    .widget-trigger:active { transform: scale(.98); }
+    .widget-trigger svg { width: 17px; height: 17px; }
+    .widget-surface { margin-top: 46px; overflow: hidden; border-radius: var(--glass-radius-panel); transition: transform 220ms ease, background-color 220ms ease, box-shadow 220ms ease; }
+    .widget-content { padding: 19px; }
+    .widget-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .widget-title { margin: 0; font-size: 13px; font-weight: 520; letter-spacing: .01em; }
+    .widget-subtitle { margin: 5px 0 0; color: var(--glass-text-secondary); font-size: 11px; }
+    .widget-actions { display: flex; gap: 6px; }
+    .icon-control { width: 28px; height: 28px; display: grid; place-items: center; color: var(--glass-text-secondary); cursor: pointer; transition: transform 140ms ease, background-color 140ms ease, color 140ms ease; }
+    .icon-control:hover { color: var(--glass-text); background: var(--glass-fill-elevated); transform: translateY(-1px); }
+    .icon-control svg { width: 14px; height: 14px; }
+    .cards { position: relative; height: 170px; margin-top: 16px; }
+    .balance-card { position: absolute; width: 252px; min-height: 132px; padding: 16px; border-radius: var(--glass-radius-card); overflow: hidden; }
+    .balance-card.back { top: 6px; left: 10px; transform: rotate(-5deg); background: var(--glass-fill); filter: saturate(.94); }
+    .balance-card.front { top: 37px; left: 72px; transform: rotate(4deg); background: var(--glass-fill-elevated); }
+    .balance-card::after { content: ""; position: absolute; width: 170px; height: 170px; right: -78px; top: -92px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--theme-accent) 28%, transparent); pointer-events: none; }
+    .balance-card > * { position: relative; z-index: 1; }
+    .card-label { color: var(--glass-text-secondary); font-size: 11px; letter-spacing: .02em; }
+    .card-provider { margin-top: 4px; font-size: 14px; font-weight: 520; }
+    .balance-value { margin-top: 12px; font-size: 30px; font-weight: 560; letter-spacing: -.035em; line-height: 1; }
+    .balance-unit { font-size: 13px; font-weight: 450; letter-spacing: 0; }
+    .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 11px; color: var(--glass-text-muted); font-size: 10px; }
+    .status-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #7ee4b2; box-shadow: 0 0 0 3px rgba(126, 228, 178, .12); }
+    .models { margin-top: 9px; padding-top: 12px; border-top: 1px solid var(--glass-edge-soft); }
+    .section-kicker { display: flex; justify-content: space-between; gap: 8px; color: var(--glass-text-secondary); font-size: 10px; }
+    .model-list { display: flex; gap: 7px; margin-top: 9px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: thin; }
+    .model-chip { flex: 0 0 auto; padding: 6px 9px; color: var(--glass-text-secondary); border: 1px solid var(--glass-edge-soft); border-radius: var(--glass-radius-control); background: rgba(255, 255, 255, .06); font-size: 10px; }
+    .chart-card { margin-top: 13px; padding: 13px; border-radius: 17px; overflow: visible; }
+    .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .chart-head strong { font-size: 12px; font-weight: 520; }
+    .chart-switch { display: flex; gap: 3px; padding: 3px; }
+    .chart-switch button { border: 0; border-radius: 999px; padding: 4px 7px; color: var(--glass-text-muted); background: transparent; font-size: 10px; cursor: pointer; }
+    .chart-switch button[aria-pressed="true"] { color: var(--glass-text); background: var(--glass-fill-strong); }
+    .chart-wrap { position: relative; height: 156px; margin-top: 8px; }
+    .chart-grid { position: absolute; inset: 11px 0 22px; display: grid; grid-template-rows: repeat(4, 1fr); }
+    .chart-grid i { border-top: 1px solid color-mix(in srgb, var(--glass-text) 12%, transparent); }
+    .chart-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    .chart-axis { position: absolute; left: 0; top: 7px; bottom: 20px; display: flex; flex-direction: column; justify-content: space-between; color: var(--glass-text-muted); font-size: 9px; }
+    .chart-axis-right { left: auto; right: 0; text-align: right; }
+    .chart-tooltip { position: absolute; z-index: 4; top: 24px; right: 6px; min-width: 148px; padding: 9px 10px; border-radius: 14px; color: var(--glass-text); pointer-events: none; }
+    .chart-tooltip strong { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 560; }
+    .chart-tooltip div { display: flex; justify-content: space-between; gap: 16px; color: var(--glass-text-secondary); font-size: 10px; line-height: 1.65; }
+    .chart-tooltip b { color: var(--glass-text); font-weight: 520; }
+    .theme-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--glass-edge-soft); }
+    .theme-preview { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .theme-thumb { width: 52px; height: 32px; flex: none; border-radius: 9px; background: linear-gradient(135deg, #4f7892, #d4a2c0 65%, #6971ac); box-shadow: inset 0 1px rgba(255, 255, 255, .28); }
+    .theme-name { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 520; text-overflow: ellipsis; white-space: nowrap; }
+    .theme-status { margin-top: 3px; color: var(--glass-text-muted); font-size: 10px; }
+    .theme-toggle { padding: 7px 10px; color: var(--glass-text); cursor: pointer; }
+    .floating-layer { position: absolute; inset: 0; z-index: 20; overflow: visible; pointer-events: none; }
+    .theme-menu { position: absolute; right: 0; top: 52px; width: min(340px, 100%); padding: 12px; border-radius: 18px; pointer-events: auto; }
+    .theme-menu[hidden] { display: none; }
+    .theme-menu h3 { margin: 0 0 10px; font-size: 12px; font-weight: 520; }
+    .theme-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .theme-option { min-width: 0; padding: 7px; display: grid; gap: 6px; border: 1px solid var(--glass-edge-soft); border-radius: 13px; color: var(--glass-text); background: rgba(255, 255, 255, .06); text-align: left; cursor: pointer; transition: transform 140ms ease, background-color 140ms ease, box-shadow 220ms ease; }
+    .theme-option:hover, .theme-option[aria-current="true"] { transform: translateY(-1px); background: var(--glass-fill-strong); box-shadow: inset 0 1px var(--glass-inner-highlight); }
+    .theme-option:focus-visible { outline: 2px solid #9ee6ff; outline-offset: 2px; }
+    .theme-image { height: 54px; border-radius: 9px; background: var(--swatch); }
+    .theme-option span { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .collapsed .widget-surface { display: none; }
+    .collapsed .widget-trigger { top: 0; }
+    .loading .refresh-icon { animation: spin 800ms linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .liquid-glass { background: rgba(13, 25, 43, .88); }
+      .codex-floating-widget[data-theme="light"] .liquid-glass { background: rgba(245, 250, 253, .94); }
+    }
+    @media (max-width: 760px) {
+      .preview-shell { padding: 18px; }
+      .preview-toolbar { align-items: flex-start; flex-direction: column; }
+      .preview-actions { justify-content: flex-start; }
+      .fake-sidebar { width: 64px; padding: 22px 12px; }
+      .fake-brand span, .fake-nav span { display: none; }
+      .fake-content { margin-left: 64px; padding: 27px 20px; }
+      .fake-compose { left: 20px; right: 20px; }
+      .codex-floating-widget { top: 24px; right: 20px; width: min(430px, calc(100% - 40px)); }
+    }
+    @media (max-width: 460px) {
+      .codex-scene { min-height: 760px; }
+      .codex-floating-widget { top: 18px; right: 12px; width: calc(100% - 24px); }
+      .balance-card { width: 210px; }
+      .balance-card.front { left: 40px; }
+      .fake-content h2 { font-size: 21px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .codex-floating-widget *, .codex-floating-widget *::before, .codex-floating-widget *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="preview-shell">
+    <!-- Preview state contract: data-state="collapsed" and data-state="expanded" are toggled on the widget. -->
+    <header class="preview-toolbar">
+      <div><h1>Liquid Glass 悬浮插件预览</h1><p>视觉占位数据，不会读取或修改本机 Codex 配置。</p></div>
+      <div class="preview-actions" aria-label="Preview controls">
+        <button id="theme-mode" type="button">切换浅/深色</button>
+        <button id="collapse" type="button">收起 / 展开</button>
+        <button id="menu" type="button">主题选择</button>
+        <button id="loading" type="button">刷新状态</button>
+      </div>
+    </header>
+    <section class="codex-scene" aria-label="Codex background simulation">
+      <aside class="fake-sidebar"><div class="fake-brand"><i class="fake-mark"></i><span>Codex</span></div><nav class="fake-nav"><span>新建对话</span><span>项目</span><span>历史记录</span><span>设置</span></nav></aside>
+      <section class="fake-content"><h2>把想法变成可运行的代码</h2><p>这是用于审查透明度、背景透出、卡片层叠和文本对比度的模拟 Codex 页面。插件只覆盖右上角自身区域。</p><div class="fake-compose"><span>描述你想完成的工作……</span></div></section>
+      <div id="widget" class="codex-floating-widget" data-theme="dark" data-state="expanded">
+        <div class="widget-positioning-root">
+          <button id="trigger" class="widget-trigger liquid-glass liquid-glass--control glass-focus" type="button" aria-label="打开或收起 Codex 用量插件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.2c.5 4.2 2.6 6.3 6.8 6.8-4.2.5-6.3 2.6-6.8 6.8-.5-4.2-2.6-6.3-6.8-6.8 4.2-.5 6.3-2.6 6.8-6.8Z" stroke="currentColor" stroke-width="1.6"/><path d="M18.8 16.4c.2 1.5.9 2.3 2.4 2.5-1.5.2-2.2 1-2.4 2.5-.2-1.5-1-2.3-2.5-2.5 1.5-.2 2.3-1 2.5-2.5Z" fill="currentColor"/></svg></button>
+          <div class="widget-surface liquid-glass liquid-glass--panel">
+            <div class="widget-content">
+              <header class="widget-head"><div><h2 class="widget-title">Codex 用量</h2><p class="widget-subtitle">官方登录 · 请求经 DeepSeek</p></div><div class="widget-actions"><button class="icon-control liquid-glass liquid-glass--control glass-focus" type="button" aria-label="刷新第三方余额"><svg class="refresh-icon" viewBox="0 0 24 24" fill="none"><path d="M20 11a8 8 0 0 0-14.6-4.4L4 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4 4v4h4M4 13a8 8 0 0 0 14.6 4.4L20 16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M20 20v-4h-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div></header>
+              <div class="cards"><article class="balance-card back liquid-glass liquid-glass--panel"><div class="card-label">官方账户</div><div class="card-provider">额度</div><div class="balance-value">78<span class="balance-unit">%</span></div><div class="card-meta"><span>重置 08 月 12 日 09:00</span><span class="status-dot" aria-label="正常"></span></div></article><article class="balance-card front liquid-glass liquid-glass--strong"><div class="card-label">第三方请求</div><div class="card-provider">DeepSeek</div><div class="balance-value">¥128<span class="balance-unit">.60</span></div><div class="card-meta"><span>余额 · 手动刷新</span><span class="status-dot" aria-label="已连接"></span></div></article></div>
+              <section class="models"><div class="section-kicker"><span>模型使用</span><span>今日 · 全部请求</span></div><div class="model-list"><span class="model-chip">gpt-5 · 1.24M</span><span class="model-chip">deepseek-chat · 842K</span><span class="model-chip">gpt-5-mini · 318K</span></div></section>
+              <section class="chart-card usage-chart liquid-glass liquid-glass--panel" aria-label="用量图表"><div class="chart-head"><strong>Token 消耗</strong><div class="chart-switch liquid-glass liquid-glass--control"><button type="button" aria-pressed="true">今日</button><button type="button" aria-pressed="false">7 天</button></div></div><div class="chart-wrap"><div class="chart-grid" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="chart-axis"><span>2.0M</span><span>1.0M</span><span>0</span></div><div class="chart-axis chart-axis-right"><span>$0.40</span><span>$0.20</span><span>$0</span></div><svg class="chart-svg" viewBox="0 0 420 150" preserveAspectRatio="none" aria-label="今日 Token 消耗趋势"><defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#9ee6ff" stop-opacity=".34"/><stop offset="1" stop-color="#9ee6ff" stop-opacity="0"/></linearGradient></defs><path d="M0 126 C38 118 46 104 77 110 S118 82 151 94 S197 55 227 76 S265 50 301 64 S347 34 380 48 S407 36 420 39 L420 150 L0 150Z" fill="url(#areaFill)"/><path d="M0 126 C38 118 46 104 77 110 S118 82 151 94 S197 55 227 76 S265 50 301 64 S347 34 380 48 S407 36 420 39" fill="none" stroke="#b8edff" stroke-width="2" vector-effect="non-scaling-stroke"/><path d="M0 139 C60 133 101 121 151 128 S242 109 301 112 S363 93 420 96" fill="none" stroke="#d6a9ee" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><div class="chart-tooltip liquid-glass liquid-glass--strong"><strong>今天 14:00</strong><div><span>Input</span><b>86.2K</b></div><div><span>Output</span><b>14.8K</b></div><div><span>Cache hit</span><b>42.1K</b></div><div><span>Cost</span><b>$0.08</b></div></div></div></section>
+              <div class="theme-row"><div class="theme-preview"><div class="theme-thumb" aria-hidden="true"></div><div><div class="theme-name">冰海星辉</div><div class="theme-status">当前主题 · 仅显示，不修改配置</div></div></div><button id="theme-toggle" class="theme-toggle liquid-glass liquid-glass--control glass-focus" type="button" aria-expanded="false">主题</button></div>
+            </div>
+          </div>
+          <div class="floating-layer"><div id="theme-menu" class="theme-menu liquid-glass liquid-glass--strong" hidden><h3>选择主题</h3><div class="theme-grid"><button class="theme-option" type="button" aria-current="true"><div class="theme-image" style="--swatch:linear-gradient(135deg,#2c637d,#d9b5d3)"></div><span>冰海星辉</span></button><button class="theme-option" type="button"><div class="theme-image" style="--swatch:linear-gradient(135deg,#7a536c,#f1b16b)"></div><span>暮光花迹</span></button><button class="theme-option" type="button"><div class="theme-image" style="--swatch:linear-gradient(135deg,#2b6c58,#c1e6b4)"></div><span>晴风花语</span></button><button class="theme-option" type="button"><div class="theme-image" style="--swatch:linear-gradient(135deg,#25243c,#b38de0)"></div><span>紫夜远征</span></button></div></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const widget = document.getElementById("widget");
+    const menu = document.getElementById("theme-menu");
+    const themeToggle = document.getElementById("theme-toggle");
+    const setCollapsed = () => { const collapsed = widget.dataset.state === "collapsed"; widget.dataset.state = collapsed ? "expanded" : "collapsed"; };
+    document.getElementById("collapse").addEventListener("click", setCollapsed);
+    document.getElementById("trigger").addEventListener("click", setCollapsed);
+    document.getElementById("theme-mode").addEventListener("click", () => { widget.dataset.theme = widget.dataset.theme === "dark" ? "light" : "dark"; });
+    const setMenu = (open) => { menu.hidden = !open; themeToggle.setAttribute("aria-expanded", String(open)); };
+    document.getElementById("menu").addEventListener("click", () => setMenu(menu.hidden));
+    themeToggle.addEventListener("click", () => setMenu(menu.hidden));
+    menu.querySelectorAll(".theme-option").forEach((option) => option.addEventListener("click", () => { menu.querySelectorAll(".theme-option").forEach((item) => item.removeAttribute("aria-current")); option.setAttribute("aria-current", "true"); setMenu(false); }));
+    document.getElementById("loading").addEventListener("click", () => { widget.classList.add("loading"); setTimeout(() => widget.classList.remove("loading"), 1000); });
+  </script>
+</body>
+</html>

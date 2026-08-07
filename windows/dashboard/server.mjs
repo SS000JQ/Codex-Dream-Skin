@@ -1,20 +1,24 @@
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { collectUsageFromSessionDirectory } from "./usage-core.mjs";
 import { spawn } from "node:child_process";
 let DatabaseSync = null;
-try { ({ DatabaseSync } = await import("node:sqlite")); } catch {}
+const nodeRequire = typeof require === "function" ? require : createRequire(import.meta.url);
+try { ({ DatabaseSync } = nodeRequire("node:sqlite")); } catch {}
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const moduleUrl = typeof __filename === "string" ? pathToFileURL(__filename).href : import.meta.url;
+const here = path.dirname(fileURLToPath(moduleUrl));
 const defaultSessionRoot = path.join(process.env.USERPROFILE || process.env.HOME || "", ".codex", "sessions");
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml" };
 const stateRoot = path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local"), "CodexDreamSkin");
 const skillRoot = path.resolve(here, "..");
 const defaultConfigPath = path.join(process.env.USERPROFILE || process.env.HOME || "", ".codex", "config.toml");
 const defaultAuthPath = path.join(process.env.USERPROFILE || process.env.HOME || "", ".codex", "auth.json");
+const defaultCcSwitchDbPath = path.join(process.env.USERPROFILE || process.env.HOME || "", ".cc-switch", "cc-switch.db");
 const officialUsageUrl = "https://chatgpt.com/backend-api/wham/usage";
 const statusCache = new Map();
 const pricingCache = { at: 0, value: null };
@@ -60,6 +64,28 @@ function parseProviderConfig(text) {
   try { origin = baseUrl ? new URL(baseUrl).origin : ""; } catch {}
   return { modelProvider: modelProvider || section || "unknown", providerName, baseUrl: origin };
 }
+function readCurrentCcSwitchProviderName(baseUrl, { dbPath = defaultCcSwitchDbPath, appType = "codex" } = {}) {
+  if (!DatabaseSync || !baseUrl) return "";
+  let expectedOrigin;
+  try { expectedOrigin = new URL(baseUrl).origin; } catch { return ""; }
+  let db;
+  try {
+    const uri = `file:${encodeURI(dbPath.replaceAll("\\", "/")).replace(/#/g, "%23")}?mode=ro&immutable=1`;
+    db = new DatabaseSync(uri);
+    const row = db.prepare("SELECT name, settings_config FROM providers WHERE app_type = ? AND is_current = 1 LIMIT 1").get(appType);
+    let settingsText = typeof row?.settings_config === "string" ? row.settings_config : "";
+    try {
+      const parsed = JSON.parse(settingsText);
+      if (typeof parsed?.config === "string") settingsText = parsed.config;
+    } catch {}
+    const configuredUrl = settingsText.match(/^\s*base_url\s*=\s*[\"']([^\"']+)[\"']/m)?.[1] || "";
+    let configuredOrigin = "";
+    try { configuredOrigin = new URL(configuredUrl).origin; } catch {}
+    const name = typeof row?.name === "string" ? row.name.trim() : "";
+    return configuredOrigin === expectedOrigin && name ? name : "";
+  } catch { return ""; }
+  finally { try { db?.close(); } catch {} }
+}
 async function readAuthStatus(authPath) {
   try {
     const value = JSON.parse(await fs.readFile(authPath, "utf8"));
@@ -96,11 +122,12 @@ async function readOfficialUsage(authPath, fetchImpl = globalThis.fetch, now = D
     if (timeout) clearTimeout(timeout);
   }
 }
-async function readDashboardStatus({ configPath = defaultConfigPath, authPath = defaultAuthPath, fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
+async function readDashboardStatus({ configPath = defaultConfigPath, authPath = defaultAuthPath, ccSwitchDbPath = defaultCcSwitchDbPath, fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
   const config = parseProviderConfig(await readTextIfExists(configPath));
+  const ccSwitchName = readCurrentCcSwitchProviderName(config.baseUrl, { dbPath: ccSwitchDbPath });
   const auth = await readAuthStatus(authPath);
   const official = auth.accessToken && auth.mode !== "api_key" ? await readOfficialUsage(authPath, fetchImpl, now, auth) : { state: "unavailable", reason: "oauth_not_detected" };
-  return { provider: { id: config.modelProvider, name: config.providerName, baseUrl: config.baseUrl }, auth: { loggedIn: auth.loggedIn, mode: auth.mode, accountId: auth.accountId }, official, thirdParty: { state: config.modelProvider === "openai" ? "not_active" : "balance_query_disabled", balance: null, currency: null }, readOnly: true, refreshedAt: new Date(now).toISOString() };
+  return { provider: { id: config.modelProvider, name: ccSwitchName || config.providerName, baseUrl: config.baseUrl }, auth: { loggedIn: auth.loggedIn, mode: auth.mode, accountId: auth.accountId }, official, thirdParty: { state: config.modelProvider === "openai" ? "not_active" : "balance_query_disabled", balance: null, currency: null }, readOnly: true, refreshedAt: new Date(now).toISOString() };
 }
 async function readThemeCatalog(themeRoot = stateRoot) {
   const root = path.join(themeRoot, "themes");
@@ -133,7 +160,7 @@ function switchTheme(themeId, themeRoot = stateRoot, themeRootSkill = skillRoot)
   });
 }
 
-export function createDashboardServer({ sessionRoot = defaultSessionRoot, staticRoot = here, stateRoot: configuredStateRoot = stateRoot, skillRoot: configuredSkillRoot = skillRoot, configPath = defaultConfigPath, authPath = defaultAuthPath, fetchImpl = globalThis.fetch, timeZone = "Asia/Shanghai", now = () => new Date() } = {}) {
+export function createDashboardServer({ sessionRoot = defaultSessionRoot, staticRoot = here, stateRoot: configuredStateRoot = stateRoot, skillRoot: configuredSkillRoot = skillRoot, configPath = defaultConfigPath, authPath = defaultAuthPath, ccSwitchDbPath = defaultCcSwitchDbPath, fetchImpl = globalThis.fetch, timeZone = "Asia/Shanghai", now = () => new Date() } = {}) {
   const safeRoot = path.resolve(staticRoot);
   const themeStateRoot = path.resolve(configuredStateRoot);
   const themeSkillRoot = path.resolve(configuredSkillRoot);
@@ -153,7 +180,7 @@ export function createDashboardServer({ sessionRoot = defaultSessionRoot, static
       }
       if (request.method !== "GET") return json(response, 405, { error: "method_not_allowed" });
        if (url.pathname === "/api/usage") return json(response, 200, await collectUsageFromSessionDirectory(sessionRoot, { ...usageOptions, now: now(), pricing: readModelPricing() }));
-      if (url.pathname === "/api/status") return json(response, 200, await readDashboardStatus({ configPath, authPath, fetchImpl, now: now().getTime() }));
+      if (url.pathname === "/api/status") return json(response, 200, await readDashboardStatus({ configPath, authPath, ccSwitchDbPath, fetchImpl, now: now().getTime() }));
       if (url.pathname === "/api/themes") return json(response, 200, await readThemeCatalog(themeStateRoot));
       if (url.pathname === "/api/themes/switch") return json(response, 405, { error: "post_required" });
       const relative = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
@@ -170,7 +197,7 @@ export function createDashboardServer({ sessionRoot = defaultSessionRoot, static
   return server;
 }
 
-export { parseProviderConfig, readDashboardStatus };
+export { parseProviderConfig, readCurrentCcSwitchProviderName, readDashboardStatus };
 
 export async function listenDashboardServer(options = {}) {
   const port = Number(options.port ?? 0);
@@ -180,12 +207,16 @@ export async function listenDashboardServer(options = {}) {
   return { server, port: server.address().port };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const entryPath = typeof __filename === "string" ? __filename : fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(entryPath)) {
   const args = new Map();
   for (let i = 2; i < process.argv.length; i += 1) { if (process.argv[i].startsWith("--")) args.set(process.argv[i], process.argv[i + 1]); }
-  const { server, port } = await listenDashboardServer({ port: Number(args.get("--port") ?? 0), sessionRoot: args.get("--sessions") || defaultSessionRoot });
-  console.log(JSON.stringify({ port, url: `http://127.0.0.1:${port}/` }));
-  const shutdown = () => server.close(() => process.exit(0));
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+  listenDashboardServer({ port: Number(args.get("--port") ?? 0), sessionRoot: args.get("--sessions") || defaultSessionRoot })
+    .then(({ server, port }) => {
+      console.log(JSON.stringify({ port, url: `http://127.0.0.1:${port}/` }));
+      const shutdown = () => server.close(() => process.exit(0));
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
+    })
+    .catch(error => { console.error(error); process.exitCode = 1; });
 }
